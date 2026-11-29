@@ -162,7 +162,36 @@ public class CitizenReportService {
             String digits = value.replaceAll("[^0-9+]", "");
             return digits.isEmpty() ? value.toLowerCase() : digits;
         }
+        if ("URL".equals(type)) {
+            return normalizeUrl(value);
+        }
         return value.toLowerCase();
+    }
+
+    private String normalizeUrl(String rawUrl) {
+        String trimmed = rawUrl.trim();
+        try {
+            java.net.URI uri = java.net.URI.create(trimmed);
+            if (uri.getHost() != null) {
+                String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase() + "://" : "";
+                String userInfo = uri.getRawUserInfo() != null ? uri.getRawUserInfo() + "@" : "";
+                String host = uri.getHost().toLowerCase();
+                String port = uri.getPort() != -1 ? ":" + uri.getPort() : "";
+                String path = uri.getRawPath() != null ? uri.getRawPath() : "";
+                String query = uri.getRawQuery() != null ? "?" + uri.getRawQuery() : "";
+                String fragment = uri.getRawFragment() != null ? "#" + uri.getRawFragment() : "";
+                return scheme + userInfo + host + port + path + query + fragment;
+            }
+        } catch (IllegalArgumentException ignored) {
+            // Fall through to safe host/path split
+        }
+        int slashIdx = trimmed.indexOf('/');
+        int queryIdx = trimmed.indexOf('?');
+        int splitIdx = (slashIdx >= 0 && queryIdx >= 0) ? Math.min(slashIdx, queryIdx) : Math.max(slashIdx, queryIdx);
+        if (splitIdx > 0) {
+            return trimmed.substring(0, splitIdx).toLowerCase() + trimmed.substring(splitIdx);
+        }
+        return trimmed.toLowerCase();
     }
 
     private ScamReportResponse toResponse(
