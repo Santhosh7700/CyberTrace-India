@@ -1,0 +1,43 @@
+package com.cybertrace.india.dto;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+
+public class InvestigatorCaseSummaryResponse {
+
+    private Long reportId;
+    private String caseReference;
+    private String scamCategory;
+    private String platform;
+    private LocalDate incidentDate;
+    private OffsetDateTime submittedAt;
+    private String priority;
+    private String status;
+    private OffsetDateTime updatedAt;
+    private BigDecimal financialLoss;
+    private OffsetDateTime assignedAt;
+
+    public Long getReportId() { return reportId; }
+    public void setReportId(Long reportId) { this.reportId = reportId; }
+    public String getCaseReference() { return caseReference; }
+    public void setCaseReference(String caseReference) { this.caseReference = caseReference; }
+    public String getScamCategory() { return scamCategory; }
+    public void setScamCategory(String scamCategory) { this.scamCategory = scamCategory; }
+    public String getPlatform() { return platform; }
+    public void setPlatform(String platform) { this.platform = platform; }
+    public LocalDate getIncidentDate() { return incidentDate; }
+    public void setIncidentDate(LocalDate incidentDate) { this.incidentDate = incidentDate; }
+    public OffsetDateTime getSubmittedAt() { return submittedAt; }
+    public void setSubmittedAt(OffsetDateTime submittedAt) { this.submittedAt = submittedAt; }
+    public String getPriority() { return priority; }
+    public void setPriority(String priority) { this.priority = priority; }
+    public String getStatus() { return status; }
+    public void setStatus(String status) { this.status = status; }
+    public OffsetDateTime getUpdatedAt() { return updatedAt; }
+    public void setUpdatedAt(OffsetDateTime updatedAt) { this.updatedAt = updatedAt; }
+    public BigDecimal getFinancialLoss() { return financialLoss; }
+    public void setFinancialLoss(BigDecimal financialLoss) { this.financialLoss = financialLoss; }
+    public OffsetDateTime getAssignedAt() { return assignedAt; }
+    public void setAssignedAt(OffsetDateTime assignedAt) { this.assignedAt = assignedAt; }
+}

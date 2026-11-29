@@ -9,4 +9,6 @@ import java.util.Optional;
 public interface CaseAssignmentRepository extends JpaRepository<CaseAssignment, Long> {
     Optional<CaseAssignment> findByReportId(Long reportId);
     List<CaseAssignment> findByReportIdIn(List<Long> reportIds);
+    List<CaseAssignment> findByInvestigatorIdOrderByAssignedAtDesc(Long investigatorId);
+    Optional<CaseAssignment> findByReportIdAndInvestigatorId(Long reportId, Long investigatorId);
 }
