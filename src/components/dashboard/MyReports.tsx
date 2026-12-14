@@ -3,6 +3,9 @@ import type { ScamReport, ReportStatus, EvidenceFileItem } from '../../types/das
 
 interface MyReportsProps {
   reports: ScamReport[];
+  isLoading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
   selectedReportForDetails?: ScamReport | null;
   onSelectReport: (report: ScamReport | null) => void;
   onNewReportClick: () => void;
@@ -10,6 +13,9 @@ interface MyReportsProps {
 
 export default function MyReports({
   reports,
+  isLoading = false,
+  error = null,
+  onRetry,
   selectedReportForDetails,
   onSelectReport,
   onNewReportClick,
@@ -268,9 +274,6 @@ export default function MyReports({
           <div className="mt-8 pt-6 border-t border-slate-100">
             <h3 className="text-sm font-bold text-slate-900 mb-6 flex items-center justify-between">
               <span>Official Case Timeline & Status Progression</span>
-              <span className="text-[11px] font-normal text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200">
-                Frontend Simulation Notice: Status reflects sample case data
-              </span>
             </h3>
 
             <div className="relative pl-6 border-l-2 border-blue-200 space-y-8 ml-4">
@@ -349,7 +352,25 @@ export default function MyReports({
 
       {/* Reports List */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        {filteredReports.length === 0 ? (
+        {isLoading ? (
+          <div className="p-12 text-center">
+            <div className="w-8 h-8 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+            <p className="text-xs font-medium text-slate-500">Loading your submitted reports...</p>
+          </div>
+        ) : error ? (
+          <div className="p-10 text-center">
+            <p className="text-xs font-semibold text-rose-600 mb-3">{error}</p>
+            {onRetry && (
+              <button
+                type="button"
+                onClick={onRetry}
+                className="px-4 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-semibold transition-colors"
+              >
+                Retry
+              </button>
+            )}
+          </div>
+        ) : filteredReports.length === 0 ? (
           <div className="p-12 text-center">
             <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 mx-auto flex items-center justify-center mb-3">
               <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">

@@ -1,6 +1,8 @@
 import { useState, useRef, useEffect } from 'react';
 import type { ScamCategory, ScamReport, EvidenceFileItem } from '../../types/dashboard';
-import type { IndicatorType, SuspectIdentifier } from '../../types/intelligence';
+import type { IndicatorType } from '../../types/intelligence';
+import { submitReport, uploadEvidence } from '../../services/citizenApi';
+import { ApiError } from '../../services/apiClient';
 import { normalizeIndicator } from '../../services/intelligenceEngine';
 
 interface ReportFormProps {
@@ -50,13 +52,20 @@ export default function ReportForm({ onSubmitSuccess, onCancel }: ReportFormProp
 
   // Attached evidence state during reporting
   const [evidenceFiles, setEvidenceFiles] = useState<EvidenceFileItem[]>([]);
+  const selectedFilesRef = useRef<Map<string, File>>(new Map());
   const [previewModalFile, setPreviewModalFile] = useState<EvidenceFileItem | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [errors, setErrors] = useState<FormErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submissionProgress, setSubmissionProgress] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [submittedReport, setSubmittedReport] = useState<ScamReport | null>(null);
+  const [failedEvidenceFiles, setFailedEvidenceFiles] = useState<
+    Array<{ item: EvidenceFileItem; file: File; error: string }>
+  >([]);
+  const [isRetryingUploads, setIsRetryingUploads] = useState(false);
 
   // Clean up object URLs on component unmount
   useEffect(() => {
@@ -101,8 +110,11 @@ export default function ReportForm({ onSubmitSuccess, onCancel }: ReportFormProp
       const isImg = file.type.startsWith('image/');
       const previewUrl = isImg ? URL.createObjectURL(file) : undefined;
 
+      const itemId = `ev-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+      selectedFilesRef.current.set(itemId, file);
+
       validItems.push({
-        id: `ev-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+        id: itemId,
         name: file.name,
         size: file.size,
         type: file.type || 'application/octet-stream',
@@ -127,6 +139,7 @@ export default function ReportForm({ onSubmitSuccess, onCancel }: ReportFormProp
   };
 
   const handleRemoveFile = (fileId: string) => {
+    selectedFilesRef.current.delete(fileId);
     setEvidenceFiles((prev) => {
       const target = prev.find((f) => f.id === fileId);
       if (target?.previewUrl) {
@@ -275,74 +288,111 @@ export default function ReportForm({ onSubmitSuccess, onCancel }: ReportFormProp
     return Object.keys(errs).length === 0;
   };
 
-  const generateReferenceId = () => {
-    const now = new Date();
-    const yyyy = now.getFullYear();
-    const mm = String(now.getMonth() + 1).padStart(2, '0');
-    const dd = String(now.getDate()).padStart(2, '0');
-    const rand = Math.floor(1000 + Math.random() * 9000);
-    return `CT-${yyyy}${mm}${dd}-${rand}`;
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     if (!validate()) return;
 
     setIsSubmitting(true);
+    setSubmitError(null);
+    setSubmissionProgress('Submitting incident report...');
 
-    setTimeout(() => {
-      const newRefId = generateReferenceId();
-      const now = new Date();
-      const reportedDate = now.toISOString().split('T')[0];
-
-      // Associate all attached evidence files with this reference ID and scam category
-      const associatedEvidence = evidenceFiles.map((file) => ({
-        ...file,
-        reportRef: newRefId,
-        scamCategory: formData.category as ScamCategory,
+    const filledIdentifiers = identifiers
+      .map((i) => ({ ...i, value: i.value.trim() }))
+      .filter((i) => i.value.length > 0)
+      .map((i) => ({
+        type: i.type.toUpperCase(),
+        value: i.value,
       }));
 
-      // Construct normalized suspect identifiers array
-      const filledIdentifiers = identifiers
-        .map((i) => ({ ...i, value: i.value.trim() }))
-        .filter((i) => i.value.length > 0);
-
-      const parsedSuspectIdentifiers: SuspectIdentifier[] = filledIdentifiers.map((item) => ({
-        id: item.id,
-        type: item.type,
-        value: item.value,
-        normalized: normalizeIndicator(item.value, item.type),
-      }));
-
-      // Backward compatible summary string
-      const suspectContactSummary = parsedSuspectIdentifiers
-        .map((i) => `[${i.type.toUpperCase()}] ${i.value}`)
-        .join(', ');
-
-      const newReport: ScamReport = {
-        id: `rep-${Date.now()}`,
-        referenceId: newRefId,
-        category: formData.category as ScamCategory,
-        incidentDate: formData.incidentDate,
-        reportedDate,
-        amountLost: Number(formData.amountLost) || 0,
-        transactionId: formData.transactionId.trim() || undefined,
-        suspectContact: suspectContactSummary,
-        suspectIdentifiers: parsedSuspectIdentifiers,
-        platform: formData.platform.trim(),
+    let createdReport: ScamReport;
+    try {
+      createdReport = await submitReport({
+        scamCategory: formData.category,
         description: formData.description.trim(),
-        status: 'Submitted',
-        evidenceFiles: associatedEvidence,
-        statusTimeline: {
-          submittedAt: `${reportedDate} ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
-          remarks: `Report registered with ${associatedEvidence.length} supporting evidence file(s) and ${parsedSuspectIdentifiers.length} suspect identifier(s) in frontend session.`,
-        },
-      };
-
+        financialLoss: Number(formData.amountLost) || 0,
+        transactionId: formData.transactionId.trim() || undefined,
+        platform: formData.platform.trim(),
+        incidentDate: formData.incidentDate,
+        priority: 'MEDIUM',
+        identifiers: filledIdentifiers,
+      });
+    } catch (err) {
+      const message =
+        err instanceof ApiError
+          ? err.message
+          : 'Failed to submit your report. Please check your details and try again.';
+      setSubmitError(message);
+      setSubmissionProgress(null);
       setIsSubmitting(false);
-      setSubmittedReport(newReport);
-      onSubmitSuccess(newReport);
-    }, 400);
+      return;
+    }
+
+    const uploadedEvidence: EvidenceFileItem[] = [];
+    const failedUploads: Array<{ item: EvidenceFileItem; file: File; error: string }> = [];
+
+    for (let idx = 0; idx < evidenceFiles.length; idx++) {
+      const item = evidenceFiles[idx];
+      const rawFile = selectedFilesRef.current.get(item.id);
+      if (!rawFile) continue;
+
+      setSubmissionProgress(
+        `Uploading evidence ${idx + 1} of ${evidenceFiles.length}: ${item.name}...`
+      );
+
+      try {
+        const uploaded = await uploadEvidence(createdReport.id, rawFile, createdReport.category);
+        uploadedEvidence.push(uploaded);
+      } catch (err) {
+        const message =
+          err instanceof ApiError ? err.message : 'Upload failed. Please retry.';
+        failedUploads.push({ item, file: rawFile, error: message });
+      }
+    }
+
+    const finalReport: ScamReport = {
+      ...createdReport,
+      evidenceFiles: uploadedEvidence,
+    };
+
+    setFailedEvidenceFiles(failedUploads);
+    setSubmissionProgress(null);
+    setIsSubmitting(false);
+    setSubmittedReport(finalReport);
+    onSubmitSuccess(finalReport);
+  };
+
+  const handleRetryFailedUploads = async () => {
+    if (!submittedReport || failedEvidenceFiles.length === 0 || isRetryingUploads) return;
+
+    setIsRetryingUploads(true);
+    const newlyUploaded: EvidenceFileItem[] = [];
+    const stillFailed: Array<{ item: EvidenceFileItem; file: File; error: string }> = [];
+
+    for (const entry of failedEvidenceFiles) {
+      try {
+        const uploaded = await uploadEvidence(
+          submittedReport.id,
+          entry.file,
+          submittedReport.category
+        );
+        newlyUploaded.push(uploaded);
+      } catch (err) {
+        const message =
+          err instanceof ApiError ? err.message : 'Upload failed. Please retry.';
+        stillFailed.push({ ...entry, error: message });
+      }
+    }
+
+    const updatedReport: ScamReport = {
+      ...submittedReport,
+      evidenceFiles: [...submittedReport.evidenceFiles, ...newlyUploaded],
+    };
+
+    setFailedEvidenceFiles(stillFailed);
+    setSubmittedReport(updatedReport);
+    onSubmitSuccess(updatedReport);
+    setIsRetryingUploads(false);
   };
 
   if (submittedReport) {
@@ -354,7 +404,7 @@ export default function ReportForm({ onSubmitSuccess, onCancel }: ReportFormProp
           </svg>
         </div>
         <span className="inline-block px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 mb-2">
-          Mock Report Submitted Successfully
+          Report Submitted Successfully
         </span>
         <h2 className="text-2xl font-bold text-slate-900">Cyber Incident Complaint Registered</h2>
         <p className="text-sm text-slate-600 mt-2">
@@ -410,6 +460,33 @@ export default function ReportForm({ onSubmitSuccess, onCancel }: ReportFormProp
           </div>
         )}
 
+        {/* Partial evidence upload failure warning */}
+        {failedEvidenceFiles.length > 0 && (
+          <div className="mb-6 p-4 rounded-lg bg-amber-50 border border-amber-200 text-left text-xs">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-2">
+              <span className="font-bold text-amber-900">
+                Report created, but {failedEvidenceFiles.length} evidence file(s) failed to upload
+              </span>
+              <button
+                type="button"
+                disabled={isRetryingUploads}
+                onClick={() => void handleRetryFailedUploads()}
+                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:bg-amber-400 text-white font-semibold text-xs transition-colors self-start sm:self-auto"
+              >
+                {isRetryingUploads ? 'Retrying Uploads...' : 'Retry Failed Uploads'}
+              </button>
+            </div>
+            <ul className="space-y-1 text-amber-800">
+              {failedEvidenceFiles.map((entry) => (
+                <li key={entry.item.id} className="flex items-center justify-between">
+                  <span className="font-medium truncate max-w-xs">{entry.item.name}</span>
+                  <span className="text-rose-700 ml-2 shrink-0">{entry.error}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         <div className="bg-slate-50 rounded-lg p-4 text-xs text-slate-500 mb-6 text-left border border-slate-200 space-y-1">
           <p className="font-semibold text-slate-700">Next Steps & Session Persistence:</p>
           <p>• Your incident report is immediately visible under the <strong>My Reports</strong> tab.</p>
@@ -422,6 +499,9 @@ export default function ReportForm({ onSubmitSuccess, onCancel }: ReportFormProp
             type="button"
             onClick={() => {
               setSubmittedReport(null);
+              setFailedEvidenceFiles([]);
+              setSubmitError(null);
+              selectedFilesRef.current.clear();
               setFormData({
                 category: '',
                 incidentDate: '',
@@ -464,6 +544,11 @@ export default function ReportForm({ onSubmitSuccess, onCancel }: ReportFormProp
       </div>
 
       <form onSubmit={handleSubmit} className="p-6 sm:p-8 space-y-6">
+        {submitError && (
+          <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+            {submitError}
+          </div>
+        )}
         {/* Scam Category */}
         <div>
           <label htmlFor="scam-category" className="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -903,6 +988,7 @@ export default function ReportForm({ onSubmitSuccess, onCancel }: ReportFormProp
                       d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
                     />
                   </svg>
+                  <span>{submissionProgress || 'Submitting Complaint...'}</span>
                   <span>Registering Incident...</span>
                 </>
               ) : (

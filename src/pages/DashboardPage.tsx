@@ -1,9 +1,10 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
 import { useCaseAllocation } from '../context/useCaseAllocation';
 import type { ScamReport } from '../types/dashboard';
-import { INITIAL_MOCK_REPORTS } from '../data/mockReports';
+import { fetchMyReports } from '../services/citizenApi';
+import { ApiError } from '../services/apiClient';
 import DashboardSidebar, { type DashboardTab } from '../components/dashboard/DashboardSidebar';
 import DashboardHeader from '../components/dashboard/DashboardHeader';
 import StatsCard from '../components/dashboard/StatsCard';
@@ -23,11 +24,43 @@ export default function DashboardPage() {
   const [activeTab, setActiveTab] = useState<DashboardTab>('dashboard');
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
-  // In-memory reports state initialized with realistic mock cases and their attached evidence
-  const [reports, setReports] = useState<ScamReport[]>(INITIAL_MOCK_REPORTS);
+  // Reports state loaded from backend
+  const [reports, setReports] = useState<ScamReport[]>([]);
+  const [isLoadingReports, setIsLoadingReports] = useState<boolean>(true);
+  const [reportsError, setReportsError] = useState<string | null>(null);
 
   // Selected report for timeline / details view
   const [selectedReportForDetails, setSelectedReportForDetails] = useState<ScamReport | null>(null);
+
+  const citizenEmail = currentUser?.email ?? null;
+
+  const loadReports = useCallback(async () => {
+    if (!citizenEmail) {
+      setReports([]);
+      setIsLoadingReports(false);
+      setReportsError(null);
+      return;
+    }
+
+    setReports([]);
+    setIsLoadingReports(true);
+    setReportsError(null);
+    try {
+      const data = await fetchMyReports();
+      setReports(data);
+    } catch (err) {
+      const message =
+        err instanceof ApiError ? err.message : 'Failed to load your reports. Please try again.';
+      setReportsError(message);
+    } finally {
+      setIsLoadingReports(false);
+    }
+  }, [citizenEmail]);
+
+  useEffect(() => {
+    setSelectedReportForDetails(null);
+    void loadReports();
+  }, [loadReports]);
 
   // Dynamic statistics calculations
   const totalReportsCount = reports.length;
@@ -52,8 +85,8 @@ export default function DashboardPage() {
   };
 
   const handleNewReportSubmitted = (newReport: ScamReport) => {
-    // Add newly submitted complaint at the front of the citizen reports list
-    setReports((prev) => [newReport, ...prev]);
+    // Add newly submitted complaint at the front of the citizen reports list (deduplicated by id)
+    setReports((prev) => [newReport, ...prev.filter((r) => r.id !== newReport.id)]);
 
     // Also sync into the centralized Case Allocation repository so Admin & Investigators can triage it
     const victimName = currentUser && 'fullName' in currentUser ? currentUser.fullName : undefined;
@@ -63,32 +96,6 @@ export default function DashboardPage() {
   const handleViewReportDetails = (report: ScamReport) => {
     setSelectedReportForDetails(report);
     setActiveTab('my-reports');
-  };
-
-  const handleRemoveEvidenceFile = (fileId: string) => {
-    setReports((prev) =>
-      prev.map((rep) => {
-        const target = rep.evidenceFiles?.find((f) => f.id === fileId);
-        if (target?.previewUrl) {
-          URL.revokeObjectURL(target.previewUrl);
-        }
-        return {
-          ...rep,
-          evidenceFiles: rep.evidenceFiles?.filter((f) => f.id !== fileId) || [],
-        };
-      })
-    );
-
-    // If active details view contains this file, update it
-    if (selectedReportForDetails) {
-      setSelectedReportForDetails((prev) => {
-        if (!prev) return null;
-        return {
-          ...prev,
-          evidenceFiles: prev.evidenceFiles?.filter((f) => f.id !== fileId) || [],
-        };
-      });
-    }
   };
 
   return (
@@ -161,6 +168,9 @@ export default function DashboardPage() {
               {/* Recent Reports Table */}
               <RecentReports
                 reports={reports}
+                isLoading={isLoadingReports}
+                error={reportsError}
+                onRetry={() => void loadReports()}
                 onViewDetails={handleViewReportDetails}
                 onViewAll={() => setActiveTab('my-reports')}
               />
@@ -179,6 +189,9 @@ export default function DashboardPage() {
           {activeTab === 'my-reports' && (
             <MyReports
               reports={reports}
+              isLoading={isLoadingReports}
+              error={reportsError}
+              onRetry={() => void loadReports()}
               selectedReportForDetails={selectedReportForDetails}
               onSelectReport={setSelectedReportForDetails}
               onNewReportClick={() => setActiveTab('report')}
@@ -189,7 +202,9 @@ export default function DashboardPage() {
           {activeTab === 'evidence' && (
             <EvidenceManager
               evidenceList={allEvidenceFiles}
-              onRemoveFile={handleRemoveEvidenceFile}
+              isLoading={isLoadingReports}
+              error={reportsError}
+              onRetry={() => void loadReports()}
               onNavigateToReport={() => setActiveTab('report')}
             />
           )}

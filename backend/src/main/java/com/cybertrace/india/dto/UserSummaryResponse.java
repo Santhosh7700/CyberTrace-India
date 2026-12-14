@@ -7,6 +7,7 @@ public class UserSummaryResponse {
     private String role;
     private String accountStatus;
     private String fullName;
+    private String mobile;
 
     public UserSummaryResponse() {}
 
@@ -28,4 +29,6 @@ public class UserSummaryResponse {
     public void setAccountStatus(String accountStatus) { this.accountStatus = accountStatus; }
     public String getFullName() { return fullName; }
     public void setFullName(String fullName) { this.fullName = fullName; }
+    public String getMobile() { return mobile; }
+    public void setMobile(String mobile) { this.mobile = mobile; }
 }

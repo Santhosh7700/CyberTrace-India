@@ -43,7 +43,7 @@ export default function CitizenProfile({ currentUser }: CitizenProfileProps) {
         <div className="border-b border-slate-100 pb-4 mb-6">
           <h3 className="text-base font-bold text-slate-900">Citizen Profile Details</h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            Personal identity information associated with your mock session
+            Personal identity information associated with your verified account
           </p>
         </div>
 
@@ -108,9 +108,9 @@ export default function CitizenProfile({ currentUser }: CitizenProfileProps) {
             type="button"
             disabled
             className="px-4 py-2 bg-slate-100 text-slate-400 rounded-lg text-xs font-semibold cursor-not-allowed border border-slate-200"
-            title="Profile modification will be enabled when Spring Boot backend is connected"
+            title="Profile updates require identity re-verification"
           >
-            Edit Profile (Disabled in Mock Mode)
+            Edit Profile (Managed by Verification)
           </button>
         </div>
       </div>

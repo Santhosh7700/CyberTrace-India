@@ -81,6 +81,7 @@ public class AuthService {
                 savedUser.getAccountStatus(),
                 profile.getFullName()
         );
+        summary.setMobile(profile.getMobile());
 
         return new AuthResponse(token, jwtExpirationMs, summary);
     }
@@ -111,21 +112,26 @@ public class AuthService {
 
     private UserSummaryResponse buildUserSummary(User user) {
         String fullName = null;
+        String mobile = null;
         if (ROLE_CITIZEN.equals(user.getRole())) {
-            fullName = citizenProfileRepository.findByUserId(user.getId())
-                    .map(CitizenProfile::getFullName)
-                    .orElse(null);
+            CitizenProfile citizenProfile = citizenProfileRepository.findByUserId(user.getId()).orElse(null);
+            if (citizenProfile != null) {
+                fullName = citizenProfile.getFullName();
+                mobile = citizenProfile.getMobile();
+            }
         } else if (ROLE_INVESTIGATOR.equals(user.getRole())) {
             fullName = investigatorProfileRepository.findByUserId(user.getId())
                     .map(InvestigatorProfile::getDisplayName)
                     .orElse(null);
         }
-        return new UserSummaryResponse(
+        UserSummaryResponse summary = new UserSummaryResponse(
                 user.getId(),
                 user.getEmail(),
                 user.getRole(),
                 user.getAccountStatus(),
                 fullName
         );
+        summary.setMobile(mobile);
+        return summary;
     }
 }

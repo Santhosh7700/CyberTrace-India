@@ -2,11 +2,21 @@ import type { ScamReport, ReportStatus } from '../../types/dashboard';
 
 interface RecentReportsProps {
   reports: ScamReport[];
+  isLoading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
   onViewDetails: (report: ScamReport) => void;
   onViewAll: () => void;
 }
 
-export default function RecentReports({ reports, onViewDetails, onViewAll }: RecentReportsProps) {
+export default function RecentReports({
+  reports,
+  isLoading = false,
+  error = null,
+  onRetry,
+  onViewDetails,
+  onViewAll,
+}: RecentReportsProps) {
   const recent = reports.slice(0, 5);
 
   const getStatusBadge = (status: ReportStatus) => {
@@ -48,7 +58,25 @@ export default function RecentReports({ reports, onViewDetails, onViewAll }: Rec
         </button>
       </div>
 
-      {recent.length === 0 ? (
+      {isLoading ? (
+        <div className="p-12 text-center">
+          <div className="w-8 h-8 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+          <p className="text-xs font-medium text-slate-500">Loading your recent reports...</p>
+        </div>
+      ) : error ? (
+        <div className="p-10 text-center">
+          <p className="text-xs font-semibold text-rose-600 mb-3">{error}</p>
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="px-4 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-semibold transition-colors"
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      ) : recent.length === 0 ? (
         <div className="p-12 text-center">
           <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 mx-auto flex items-center justify-center mb-3">
             <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">

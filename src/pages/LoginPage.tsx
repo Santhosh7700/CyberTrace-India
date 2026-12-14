@@ -1,12 +1,11 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useLocation, Navigate } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
-import { DEMO_INVESTIGATOR_CREDENTIALS, DEMO_ADMIN_CREDENTIALS } from '../context/authConstants';
 
 type LoginMode = 'citizen' | 'investigator' | 'admin';
 
 export default function LoginPage() {
-  const { login, loginInvestigator, loginAdmin, isAuthenticated, userRole, registeredUsersCount } = useAuth();
+  const { login, loginInvestigator, loginAdmin, isAuthenticated, userRole } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -84,9 +83,9 @@ export default function LoginPage() {
     const newErrors: { cyberId?: string; investigatorPassword?: string } = {};
 
     if (!cyberId.trim()) {
-      newErrors.cyberId = 'Official Cyber ID is required.';
-    } else if (cyberId.trim().length < 5) {
-      newErrors.cyberId = 'Please enter a valid Cyber ID (e.g., CYB-IN-20481).';
+      newErrors.cyberId = 'Official email address is required.';
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cyberId.trim())) {
+      newErrors.cyberId = 'Please enter a valid official email address.';
     }
 
     if (!investigatorPassword) {
@@ -101,9 +100,9 @@ export default function LoginPage() {
     const newErrors: { adminId?: string; adminPassword?: string } = {};
 
     if (!adminId.trim()) {
-      newErrors.adminId = 'Official Admin ID is required.';
-    } else if (adminId.trim().length < 4) {
-      newErrors.adminId = 'Please enter a valid Admin ID (e.g., CT-ADMIN-001).';
+      newErrors.adminId = 'Official administrator email is required.';
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminId.trim())) {
+      newErrors.adminId = 'Please enter a valid official email address.';
     }
 
     if (!adminPassword) {
@@ -114,13 +113,13 @@ export default function LoginPage() {
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleCitizenSubmit = (e: React.FormEvent) => {
+  const handleCitizenSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
 
     if (!validateCitizen()) return;
 
-    const result = login(email, citizenPassword);
+    const result = await login(email, citizenPassword);
     if (!result.success) {
       setFeedback({
         type: 'warning',
@@ -133,17 +132,17 @@ export default function LoginPage() {
     navigate(target, { replace: true });
   };
 
-  const handleInvestigatorSubmit = (e: React.FormEvent) => {
+  const handleInvestigatorSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
 
     if (!validateInvestigator()) return;
 
-    const result = loginInvestigator(cyberId, investigatorPassword);
+    const result = await loginInvestigator(cyberId, investigatorPassword);
     if (!result.success) {
       setFeedback({
         type: 'warning',
-        message: result.error || 'Investigator authentication failed. Invalid Cyber ID or password.',
+        message: result.error || 'Investigator authentication failed. Invalid email or password.',
       });
       return;
     }
@@ -151,42 +150,22 @@ export default function LoginPage() {
     navigate('/investigator', { replace: true });
   };
 
-  const handleAdminSubmit = (e: React.FormEvent) => {
+  const handleAdminSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
 
     if (!validateAdmin()) return;
 
-    const result = loginAdmin(adminId, adminPassword);
+    const result = await loginAdmin(adminId, adminPassword);
     if (!result.success) {
       setFeedback({
         type: 'warning',
-        message: result.error || 'Admin authentication failed. Invalid Admin ID or password.',
+        message: result.error || 'Admin authentication failed. Invalid email or password.',
       });
       return;
     }
 
     navigate('/admin', { replace: true });
-  };
-
-  const handleUseDemoInvestigator = () => {
-    setCyberId(DEMO_INVESTIGATOR_CREDENTIALS.cyberId);
-    setInvestigatorPassword(DEMO_INVESTIGATOR_CREDENTIALS.password);
-    setErrors({});
-    setFeedback({
-      type: 'info',
-      message: 'Demo credentials loaded. Click "Authorize & Sign In" to access the Investigator Dashboard.',
-    });
-  };
-
-  const handleUseDemoAdmin = () => {
-    setAdminId(DEMO_ADMIN_CREDENTIALS.adminId);
-    setAdminPassword(DEMO_ADMIN_CREDENTIALS.password);
-    setErrors({});
-    setFeedback({
-      type: 'info',
-      message: 'Demo admin credentials loaded. Click "Authenticate as Administrator" to enter the Admin Allocation Portal.',
-    });
   };
 
   const handleForgotPassword = (e: React.MouseEvent) => {
@@ -366,80 +345,6 @@ export default function LoginPage() {
                 </p>
               </div>
 
-              {/* Citizen: Tip when no accounts exist */}
-              {loginMode === 'citizen' && !feedback && registeredUsersCount === 0 && (
-                <div className="mb-5 p-3 bg-blue-50/70 border border-blue-200/60 rounded-xl text-xs text-blue-800 flex items-start gap-2">
-                  <span className="shrink-0 mt-0.5"><InfoCircleIcon /></span>
-                  <p>
-                    <span className="font-semibold">Demo Authentication:</span> No accounts registered in this session yet.{' '}
-                    <Link to="/register" className="font-bold underline hover:text-blue-950">
-                      Create a demo citizen account
-                    </Link>{' '}
-                    first to test login.
-                  </p>
-                </div>
-              )}
-
-              {/* Investigator: Demo Credentials Quick-Fill Card */}
-              {loginMode === 'investigator' && (
-                <div className="mb-5 p-3.5 bg-amber-50/80 border border-amber-200 rounded-xl text-xs text-amber-900">
-                  <div className="flex items-center justify-between mb-1.5">
-                    <span className="font-bold uppercase tracking-wider text-[10px] text-amber-800 flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-amber-500"></span>
-                      Demo Credentials (Development Only)
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleUseDemoInvestigator}
-                      className="px-2 py-0.5 bg-amber-200/70 hover:bg-amber-200 text-amber-900 font-bold rounded text-[10px] transition-colors"
-                    >
-                      Autofill Demo
-                    </button>
-                  </div>
-                  <div className="font-mono text-[11px] space-y-0.5 bg-white/70 p-2 rounded border border-amber-200/60">
-                    <div>
-                      <strong className="text-slate-600">Cyber ID:</strong> {DEMO_INVESTIGATOR_CREDENTIALS.cyberId}
-                    </div>
-                    <div>
-                      <strong className="text-slate-600">Password:</strong> {DEMO_INVESTIGATOR_CREDENTIALS.password}
-                    </div>
-                  </div>
-                  <p className="text-[10px] text-amber-700 mt-1 italic">
-                    Demonstration only. Not linked to real police or law enforcement databases.
-                  </p>
-                </div>
-              )}
-
-              {/* Admin: Demo Credentials Quick-Fill Card (Task 09) */}
-              {loginMode === 'admin' && (
-                <div className="mb-5 p-3.5 bg-emerald-50/80 border border-emerald-200 rounded-xl text-xs text-emerald-950">
-                  <div className="flex items-center justify-between mb-1.5">
-                    <span className="font-bold uppercase tracking-wider text-[10px] text-emerald-800 flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                      Demo Admin Credentials (Task 09)
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleUseDemoAdmin}
-                      className="px-2 py-0.5 bg-emerald-200/80 hover:bg-emerald-300 text-emerald-950 font-bold rounded text-[10px] transition-colors"
-                    >
-                      Autofill Demo
-                    </button>
-                  </div>
-                  <div className="font-mono text-[11px] space-y-0.5 bg-white/80 p-2 rounded border border-emerald-200/70">
-                    <div>
-                      <strong className="text-slate-600">Admin ID:</strong> {DEMO_ADMIN_CREDENTIALS.adminId}
-                    </div>
-                    <div>
-                      <strong className="text-slate-600">Password:</strong> {DEMO_ADMIN_CREDENTIALS.password}
-                    </div>
-                  </div>
-                  <p className="text-[10px] text-emerald-800 mt-1 italic">
-                    Administrator portal connects citizen intake and officer case allocation workflows.
-                  </p>
-                </div>
-              )}
-
               {/* Informational Feedback Banner */}
               {feedback && (
                 <div
@@ -598,10 +503,10 @@ export default function LoginPage() {
                     <span className="text-slate-400 ml-auto font-mono text-[10px]">CCIC-4</span>
                   </div>
 
-                  {/* Cyber ID Field */}
+                  {/* Official Email Field */}
                   <div>
                     <label htmlFor="investigator-cyber-id" className="block text-xs font-semibold text-slate-700 mb-1">
-                      Cyber ID / Officer Credential <span className="text-red-500">*</span>
+                      Official Investigator Email <span className="text-red-500">*</span>
                     </label>
                     <div className="relative">
                       <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
@@ -609,8 +514,8 @@ export default function LoginPage() {
                       </div>
                       <input
                         id="investigator-cyber-id"
-                        type="text"
-                        autoComplete="username"
+                        type="email"
+                        autoComplete="email"
                         value={cyberId}
                         onChange={(e) => {
                           setCyberId(e.target.value);
@@ -618,8 +523,8 @@ export default function LoginPage() {
                             setErrors((prev) => ({ ...prev, cyberId: undefined }));
                           }
                         }}
-                        placeholder="e.g. CYB-IN-20481"
-                        className={`block w-full pl-10 pr-3 py-2.5 text-xs sm:text-sm font-mono uppercase bg-white border rounded-lg transition-colors focus:outline-none ${
+                        placeholder="e.g. investigator@cybertrace.in"
+                        className={`block w-full pl-10 pr-3 py-2.5 text-xs sm:text-sm bg-white border rounded-lg transition-colors focus:outline-none ${
                           errors.cyberId
                             ? 'border-red-400 text-slate-900 focus:ring-2 focus:ring-red-100'
                             : 'border-slate-300 text-slate-900 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-100'
@@ -719,7 +624,7 @@ export default function LoginPage() {
                   {/* Admin ID Field */}
                   <div>
                     <label htmlFor="admin-id" className="block text-xs font-semibold text-slate-700 mb-1">
-                      Administrator ID <span className="text-red-500">*</span>
+                      Official Administrator Email <span className="text-red-500">*</span>
                     </label>
                     <div className="relative">
                       <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
@@ -727,8 +632,8 @@ export default function LoginPage() {
                       </div>
                       <input
                         id="admin-id"
-                        type="text"
-                        autoComplete="username"
+                        type="email"
+                        autoComplete="email"
                         value={adminId}
                         onChange={(e) => {
                           setAdminId(e.target.value);
@@ -736,8 +641,8 @@ export default function LoginPage() {
                             setErrors((prev) => ({ ...prev, adminId: undefined }));
                           }
                         }}
-                        placeholder="e.g. CT-ADMIN-001"
-                        className={`block w-full pl-10 pr-3 py-2.5 text-xs sm:text-sm font-mono uppercase bg-white border rounded-lg transition-colors focus:outline-none ${
+                        placeholder="e.g. admin@cybertrace.in"
+                        className={`block w-full pl-10 pr-3 py-2.5 text-xs sm:text-sm bg-white border rounded-lg transition-colors focus:outline-none ${
                           errors.adminId
                             ? 'border-red-400 text-slate-900 focus:ring-2 focus:ring-red-100'
                             : 'border-slate-300 text-slate-900 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100'

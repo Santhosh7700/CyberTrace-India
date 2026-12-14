@@ -9,8 +9,16 @@ interface ProtectedRouteProps {
 }
 
 export default function ProtectedRoute({ children, allowedRole }: ProtectedRouteProps) {
-  const { isAuthenticated, userRole } = useAuth();
+  const { isAuthenticated, isLoading, userRole } = useAuth();
   const location = useLocation();
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+        <div className="text-sm font-medium text-slate-600">Restoring session...</div>
+      </div>
+    );
+  }
 
   if (!isAuthenticated) {
     // Redirect unauthenticated users to unified login with return state

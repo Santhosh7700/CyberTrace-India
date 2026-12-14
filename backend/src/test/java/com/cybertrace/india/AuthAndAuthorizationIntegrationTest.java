@@ -24,6 +24,7 @@ import java.util.Date;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -225,5 +226,100 @@ class AuthAndAuthorizationIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"))
                 .andExpect(jsonPath("$.database").value("UP"));
+    }
+
+    @Test
+    void citizenRegistrationResponseIncludesCorrectMobileNumber() throws Exception {
+        Map<String, String> payload = Map.of(
+                "fullName", "Priya Sharma",
+                "email", "priya.mobile.reg@example.com",
+                "mobile", "9123456780",
+                "password", "StrongPass@123"
+        );
+
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(payload)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.user.mobile").value("9123456780"))
+                .andExpect(jsonPath("$.user.role").value("CITIZEN"))
+                .andExpect(jsonPath("$.user.email").value("priya.mobile.reg@example.com"));
+    }
+
+    @Test
+    void citizenLoginResponseIncludesCorrectMobileNumber() throws Exception {
+        // Register first
+        Map<String, String> registerPayload = Map.of(
+                "fullName", "Ravi Kumar",
+                "email", "ravi.mobile.login@example.com",
+                "mobile", "9988776655",
+                "password", "StrongPass@123"
+        );
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(registerPayload)))
+                .andExpect(status().isCreated());
+
+        // Login and verify mobile is returned
+        Map<String, String> loginPayload = Map.of(
+                "email", "ravi.mobile.login@example.com",
+                "password", "StrongPass@123"
+        );
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(loginPayload)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.mobile").value("9988776655"))
+                .andExpect(jsonPath("$.user.role").value("CITIZEN"));
+    }
+
+    @Test
+    void getMeEndpointReturnsMobileForCitizen() throws Exception {
+        // Register and obtain token
+        Map<String, String> payload = Map.of(
+                "fullName", "Sunita Devi",
+                "email", "sunita.mobile.me@example.com",
+                "mobile", "8877665544",
+                "password", "StrongPass@123"
+        );
+        MvcResult result = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(payload)))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        String token = objectMapper.readTree(result.getResponse().getContentAsString())
+                .get("accessToken").asText();
+
+        // GET /api/auth/me should include mobile
+        mockMvc.perform(get("/api/auth/me")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mobile").value("8877665544"))
+                .andExpect(jsonPath("$.role").value("CITIZEN"))
+                .andExpect(jsonPath("$.email").value("sunita.mobile.me@example.com"));
+    }
+
+    @Test
+    void investigatorAndAdminLoginResponseDoesNotExposeCitizenMobile() throws Exception {
+        // Investigator login — mobile must be null (no citizen profile)
+        String investigatorToken = createUserWithRoleAndLogin(
+                "mobile.inv@example.com", "StrongPass@123", "INVESTIGATOR");
+
+        mockMvc.perform(get("/api/auth/me")
+                        .header("Authorization", "Bearer " + investigatorToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("INVESTIGATOR"))
+                .andExpect(jsonPath("$.mobile", nullValue()));
+
+        // Admin login — mobile must be null (no citizen profile)
+        String adminToken = createUserWithRoleAndLogin(
+                "mobile.admin@example.com", "StrongPass@123", "ADMIN");
+
+        mockMvc.perform(get("/api/auth/me")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("ADMIN"))
+                .andExpect(jsonPath("$.mobile", nullValue()));
     }
 }

@@ -18,6 +18,7 @@ export interface InvestigatorProfile {
   unit: string;
   role: 'investigator';
   lastActive: string;
+  email?: string;
 }
 
 export interface AdminProfile {
@@ -27,13 +28,10 @@ export interface AdminProfile {
   department: string;
   clearanceLevel: string;
   lastActive: string;
+  email?: string;
 }
 
 export type AuthUser = UserProfile | InvestigatorProfile | AdminProfile;
-
-export interface RegisteredAccount extends UserProfile {
-  password: string; // In-memory only within the React session state
-}
 
 export interface AuthResponse {
   success: boolean;
@@ -43,13 +41,19 @@ export interface AuthResponse {
 export interface AuthContextType {
   currentUser: AuthUser | null;
   isAuthenticated: boolean;
+  isLoading: boolean;
   userRole: UserRole | null;
   registeredUsersCount: number;
-  register: (data: { fullName: string; email: string; mobile: string; password: string }) => AuthResponse;
-  login: (email: string, password: string) => AuthResponse;
-  loginInvestigator: (cyberId: string, password: string) => AuthResponse;
-  loginAdmin: (adminId: string, password: string) => AuthResponse;
-  logout: () => void;
+  register: (data: {
+    fullName: string;
+    email: string;
+    mobile: string;
+    password: string;
+  }) => Promise<AuthResponse>;
+  login: (email: string, password: string) => Promise<AuthResponse>;
+  loginInvestigator: (email: string, password: string) => Promise<AuthResponse>;
+  loginAdmin: (email: string, password: string) => Promise<AuthResponse>;
+  logout: () => Promise<void>;
 }
 
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);

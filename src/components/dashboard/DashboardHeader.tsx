@@ -48,7 +48,7 @@ export default function DashboardHeader({
             </span>
           </h1>
           <p className="text-xs text-slate-500 hidden sm:block">
-            Online Scam Evidence Gathering & Reporting Portal (Demo)
+            Online Scam Evidence Gathering & Reporting Portal
           </p>
         </div>
       </div>
