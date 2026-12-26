@@ -35,7 +35,7 @@ import java.util.stream.Collectors;
 public class InvestigatorCaseService {
 
     private static final Set<String> INVESTIGATOR_ALLOWED_TARGET_STATUSES =
-            Set.of("UNDER_INVESTIGATION", "EVIDENCE_VERIFICATION", "RESOLVED");
+            Set.of("UNDER_REVIEW", "UNDER_INVESTIGATION", "EVIDENCE_VERIFICATION", "RESOLVED");
 
     private final UserRepository userRepository;
     private final InvestigatorProfileRepository investigatorProfileRepository;
@@ -113,9 +113,10 @@ public class InvestigatorCaseService {
         ScamReport report = assignment.getReport();
 
         String newStatus = request.getStatus().trim().toUpperCase();
+        String reason = request.getReason().trim();
         if (!INVESTIGATOR_ALLOWED_TARGET_STATUSES.contains(newStatus)) {
             throw new BadRequestException(
-                    "Invalid status. Investigators may set: UNDER_INVESTIGATION, EVIDENCE_VERIFICATION, RESOLVED");
+                    "Invalid status. Investigators may set: UNDER_REVIEW, UNDER_INVESTIGATION, EVIDENCE_VERIFICATION, RESOLVED");
         }
 
         String currentStatus = report.getStatus();
@@ -127,7 +128,7 @@ public class InvestigatorCaseService {
 
         recordActivity(report, profile.getUser(),
                 "STATUS_UPDATED",
-                "Investigation status updated from " + currentStatus + " to " + newStatus);
+                "Investigation status changed from " + currentStatus + " to " + newStatus + ". Reason: " + reason);
 
         return toSummary(report, assignment);
     }
@@ -194,13 +195,15 @@ public class InvestigatorCaseService {
     }
 
     private void validateStatusTransition(String current, String next) {
-        boolean valid = switch (current) {
-            case "UNDER_REVIEW"          -> "UNDER_INVESTIGATION".equals(next);
-            case "UNDER_INVESTIGATION"   -> "EVIDENCE_VERIFICATION".equals(next);
-            case "EVIDENCE_VERIFICATION" -> "RESOLVED".equals(next);
-            default -> false;
-        };
-        if (!valid) {
+        if ("CLOSED".equalsIgnoreCase(current)) {
+            throw new BadRequestException(
+                    "CLOSED cases cannot be reopened directly by an investigator.");
+        }
+        if (current != null && current.equalsIgnoreCase(next)) {
+            throw new BadRequestException(
+                    "Case is already in status " + current);
+        }
+        if (!INVESTIGATOR_ALLOWED_TARGET_STATUSES.contains(current)) {
             throw new BadRequestException(
                     "Cannot transition from " + current + " to " + next);
         }
@@ -222,6 +225,7 @@ public class InvestigatorCaseService {
         r.setReportId(report.getId());
         r.setCaseReference(report.getCaseReference());
         r.setScamCategory(report.getScamCategory());
+        r.setDescription(report.getDescription());
         r.setPlatform(report.getPlatform());
         r.setIncidentDate(report.getIncidentDate());
         r.setSubmittedAt(report.getSubmittedAt());

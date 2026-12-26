@@ -1,17 +1,21 @@
 import { useState } from 'react';
-import type { InvestigatorCase, InvestigationStatus } from '../../types/investigator';
+import type { InvestigatorCase } from '../../types/investigator';
 import { CaseStatusBadge, CasePriorityBadge } from './CaseStatusBadge';
 
 interface AssignedCasesTableProps {
   cases: InvestigatorCase[];
+  isLoading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
   onInspectCase: (caseItem: InvestigatorCase) => void;
-  onQuickStatusChange: (caseId: string, newStatus: InvestigationStatus) => void;
 }
 
 export default function AssignedCasesTable({
   cases,
+  isLoading = false,
+  error = null,
+  onRetry,
   onInspectCase,
-  onQuickStatusChange,
 }: AssignedCasesTableProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
@@ -110,6 +114,25 @@ export default function AssignedCasesTable({
       </div>
 
       {/* Cases Table */}
+      {isLoading ? (
+        <div className="p-12 text-center">
+          <div className="w-8 h-8 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+          <p className="text-xs font-medium text-slate-500">Loading assigned cases...</p>
+        </div>
+      ) : error ? (
+        <div className="p-10 text-center">
+          <p className="text-xs font-semibold text-rose-600 mb-3">{error}</p>
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="px-4 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs font-semibold transition-colors"
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      ) : (
       <div className="overflow-x-auto">
         <table className="w-full text-left text-xs">
           <thead className="bg-slate-50 text-slate-500 uppercase tracking-wider font-semibold border-b border-slate-200">
@@ -158,26 +181,9 @@ export default function AssignedCasesTable({
                     <CasePriorityBadge priority={c.priority} />
                   </td>
 
-                  {/* Status with quick switcher */}
+                  {/* Status badge (changes require a reason via Inspect Case) */}
                   <td className="py-3.5 px-4">
-                    <div className="flex items-center space-x-2">
-                      <CaseStatusBadge status={c.status} />
-                      <select
-                        aria-label="Change status"
-                        value={c.status}
-                        onChange={(e) =>
-                          onQuickStatusChange(c.id, e.target.value as InvestigationStatus)
-                        }
-                        className="text-[10px] py-0.5 px-1 bg-white border border-slate-200 rounded text-slate-500 hover:text-slate-800 focus:outline-none"
-                      >
-                        <option value="Submitted">Submitted</option>
-                        <option value="Under Review">Under Review</option>
-                        <option value="Under Investigation">Under Investigation</option>
-                        <option value="Evidence Verification">Evidence Verification</option>
-                        <option value="Resolved">Resolved</option>
-                        <option value="Closed">Closed</option>
-                      </select>
-                    </div>
+                    <CaseStatusBadge status={c.status} />
                   </td>
 
                   {/* Action */}
@@ -196,6 +202,7 @@ export default function AssignedCasesTable({
           </tbody>
         </table>
       </div>
+      )}
     </div>
   );
 }

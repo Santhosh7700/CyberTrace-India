@@ -4,9 +4,11 @@ import com.cybertrace.india.dto.AdminReportSummaryResponse;
 import com.cybertrace.india.dto.AssignCaseRequest;
 import com.cybertrace.india.dto.AssignmentHistoryResponse;
 import com.cybertrace.india.dto.CaseAssignmentResponse;
+import com.cybertrace.india.dto.EvidenceMetadataResponse;
 import com.cybertrace.india.entity.AssignmentHistory;
 import com.cybertrace.india.entity.CaseActivityLog;
 import com.cybertrace.india.entity.CaseAssignment;
+import com.cybertrace.india.entity.EvidenceFile;
 import com.cybertrace.india.entity.InvestigatorProfile;
 import com.cybertrace.india.entity.ScamReport;
 import com.cybertrace.india.entity.User;
@@ -15,9 +17,11 @@ import com.cybertrace.india.exception.ResourceNotFoundException;
 import com.cybertrace.india.repository.AssignmentHistoryRepository;
 import com.cybertrace.india.repository.CaseActivityLogRepository;
 import com.cybertrace.india.repository.CaseAssignmentRepository;
+import com.cybertrace.india.repository.EvidenceFileRepository;
 import com.cybertrace.india.repository.InvestigatorProfileRepository;
 import com.cybertrace.india.repository.ScamReportRepository;
 import com.cybertrace.india.repository.UserRepository;
+import org.springframework.core.io.Resource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,6 +41,8 @@ public class AdminCaseAllocationService {
     private final AssignmentHistoryRepository assignmentHistoryRepository;
     private final CaseActivityLogRepository caseActivityLogRepository;
     private final UserRepository userRepository;
+    private final EvidenceFileRepository evidenceFileRepository;
+    private final StorageService storageService;
 
     public AdminCaseAllocationService(
             ScamReportRepository scamReportRepository,
@@ -44,13 +50,17 @@ public class AdminCaseAllocationService {
             CaseAssignmentRepository caseAssignmentRepository,
             AssignmentHistoryRepository assignmentHistoryRepository,
             CaseActivityLogRepository caseActivityLogRepository,
-            UserRepository userRepository) {
+            UserRepository userRepository,
+            EvidenceFileRepository evidenceFileRepository,
+            StorageService storageService) {
         this.scamReportRepository = scamReportRepository;
         this.investigatorProfileRepository = investigatorProfileRepository;
         this.caseAssignmentRepository = caseAssignmentRepository;
         this.assignmentHistoryRepository = assignmentHistoryRepository;
         this.caseActivityLogRepository = caseActivityLogRepository;
         this.userRepository = userRepository;
+        this.evidenceFileRepository = evidenceFileRepository;
+        this.storageService = storageService;
     }
 
     @Transactional(readOnly = true)
@@ -186,6 +196,11 @@ public class AdminCaseAllocationService {
         if (!"ACTIVE".equalsIgnoreCase(invUser.getAccountStatus())) {
             throw new BadRequestException("Cannot assign case to an inactive or suspended investigator");
         }
+        if (!"AVAILABLE".equalsIgnoreCase(investigator.getAvailabilityStatus())) {
+            throw new BadRequestException(
+                    "Cannot assign case to investigator with availability status " + investigator.getAvailabilityStatus()
+                            + ". Only AVAILABLE investigators can receive new assignments.");
+        }
         return investigator;
     }
 
@@ -274,4 +289,34 @@ public class AdminCaseAllocationService {
         response.setAssignedAt(history.getAssignedAt());
         return response;
     }
+
+    @Transactional(readOnly = true)
+    public List<EvidenceMetadataResponse> getReportEvidence(Long reportId) {
+        ScamReport report = scamReportRepository.findById(reportId)
+                .orElseThrow(() -> new ResourceNotFoundException("Report not found"));
+        return evidenceFileRepository.findByReportIdOrderByUploadedAtDesc(report.getId())
+                .stream()
+                .map(ev -> new EvidenceMetadataResponse(
+                        ev.getId(),
+                        report.getId(),
+                        report.getCaseReference(),
+                        ev.getOriginalFilename(),
+                        ev.getFileType(),
+                        ev.getFileSize(),
+                        ev.getUploadedAt()))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public AdminEvidenceDownload loadEvidenceForDownload(Long reportId, Long evidenceId) {
+        if (!scamReportRepository.existsById(reportId)) {
+            throw new ResourceNotFoundException("Report not found");
+        }
+        EvidenceFile evidence = evidenceFileRepository.findByIdAndReportId(evidenceId, reportId)
+                .orElseThrow(() -> new ResourceNotFoundException("Evidence file not found"));
+        Resource resource = storageService.loadAsResource(evidence.getStoragePath());
+        return new AdminEvidenceDownload(resource, evidence.getOriginalFilename(), evidence.getFileType());
+    }
+
+    public record AdminEvidenceDownload(Resource resource, String originalFilename, String contentType) {}
 }

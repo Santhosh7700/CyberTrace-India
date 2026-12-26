@@ -9,6 +9,7 @@ public class InvestigatorCaseSummaryResponse {
     private Long reportId;
     private String caseReference;
     private String scamCategory;
+    private String description;
     private String platform;
     private LocalDate incidentDate;
     private OffsetDateTime submittedAt;
@@ -24,6 +25,8 @@ public class InvestigatorCaseSummaryResponse {
     public void setCaseReference(String caseReference) { this.caseReference = caseReference; }
     public String getScamCategory() { return scamCategory; }
     public void setScamCategory(String scamCategory) { this.scamCategory = scamCategory; }
+    public String getDescription() { return description; }
+    public void setDescription(String description) { this.description = description; }
     public String getPlatform() { return platform; }
     public void setPlatform(String platform) { this.platform = platform; }
     public LocalDate getIncidentDate() { return incidentDate; }

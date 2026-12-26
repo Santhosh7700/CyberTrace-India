@@ -183,22 +183,6 @@ export default function InvestigatorSidebar({
           })}
         </div>
 
-        {/* Direct Link to Fraud Intelligence Module */}
-        <div className="p-3 mx-3 mb-3 bg-gradient-to-br from-indigo-950/60 to-slate-900 rounded-xl border border-indigo-900/50">
-          <span className="text-[10px] uppercase font-bold text-indigo-400 block mb-1">
-            Global Pattern Engine
-          </span>
-          <p className="text-[11px] text-slate-400 mb-2">
-            Cross-case link topology &amp; suspect indicator syndicates.
-          </p>
-          <Link
-            to="/intelligence"
-            className="inline-flex items-center justify-center w-full py-1.5 bg-indigo-600/80 hover:bg-indigo-600 text-white text-[11px] font-bold rounded-lg transition-colors"
-          >
-            Launch Intelligence →
-          </Link>
-        </div>
-
         {/* Sign Out Action */}
         <div className="p-3 border-t border-slate-800">
           <button

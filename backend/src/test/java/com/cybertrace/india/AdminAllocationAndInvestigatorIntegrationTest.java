@@ -271,4 +271,161 @@ class AdminAllocationAndInvestigatorIntegrationTest {
         mockMvc.perform(get("/api/admin/reports"))
                 .andExpect(status().isUnauthorized());
     }
+
+    @Test
+    void adminCanListAndDownloadEvidenceAndSecurityIsEnforced() throws Exception {
+        String adminToken = loginWithRole("admin.evidence@example.com", "ADMIN");
+        String citizenToken = registerCitizen("cit.evidence@example.com");
+        String invToken = loginWithRole("inv.evidence@example.com", "INVESTIGATOR");
+
+        Long reportId1 = submitReport(citizenToken);
+        Long reportId2 = submitReport(citizenToken);
+
+        byte[] content = "admin-evidence-test".getBytes();
+        org.springframework.mock.web.MockMultipartFile file =
+                new org.springframework.mock.web.MockMultipartFile("file", "receipt.txt", "text/plain", content);
+
+        MvcResult uploadResult = mockMvc.perform(
+                        org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                                .multipart("/api/citizen/reports/" + reportId1 + "/evidence")
+                                .file(file)
+                                .header("Authorization", "Bearer " + citizenToken))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        Long evidenceId = objectMapper.readTree(uploadResult.getResponse().getContentAsString()).get("id").asLong();
+
+        // 1. ADMIN can list evidence for reportId1
+        mockMvc.perform(get("/api/admin/reports/" + reportId1 + "/evidence")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(evidenceId))
+                .andExpect(jsonPath("$[0].originalFilename").value("receipt.txt"));
+
+        // 2. ADMIN can preview (inline) and download (attachment)
+        mockMvc.perform(get("/api/admin/reports/" + reportId1 + "/evidence/" + evidenceId + "/download?disposition=inline")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().bytes(content));
+
+        // 3. Mismatched reportId/evidenceId returns 404
+        mockMvc.perform(get("/api/admin/reports/" + reportId2 + "/evidence/" + evidenceId + "/download")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isNotFound());
+
+        // 4. Non-ADMIN users receive 403
+        mockMvc.perform(get("/api/admin/reports/" + reportId1 + "/evidence")
+                        .header("Authorization", "Bearer " + citizenToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/admin/reports/" + reportId1 + "/evidence/" + evidenceId + "/download")
+                        .header("Authorization", "Bearer " + invToken))
+                .andExpect(status().isForbidden());
+
+        // 5. Missing report returns 404
+        mockMvc.perform(get("/api/admin/reports/999999/evidence")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void busyAndOnLeaveInvestigatorsAreRejectedWithoutAlteringHistoryAndPreserveExistingAssignments() throws Exception {
+        String adminToken = loginWithRole("admin.elig@example.com", "ADMIN");
+        String citizenToken = registerCitizen("cit.elig@example.com");
+
+        long availInvId = createInvestigator(adminToken, "inv.avail@example.com", "CYB-EL-1", "BDG-EL-1").get("id").asLong();
+        long busyInvId = createInvestigator(adminToken, "inv.busy@example.com", "CYB-EL-2", "BDG-EL-2").get("id").asLong();
+        long leaveInvId = createInvestigator(adminToken, "inv.leave@example.com", "CYB-EL-3", "BDG-EL-3").get("id").asLong();
+
+        // Set busyInvId -> BUSY, leaveInvId -> ON_LEAVE
+        mockMvc.perform(put("/api/admin/investigators/" + busyInvId)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "displayName", "Busy Officer",
+                                "department", "Cyber Cell",
+                                "availabilityStatus", "BUSY"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.availabilityStatus").value("BUSY"));
+
+        mockMvc.perform(put("/api/admin/investigators/" + leaveInvId)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "displayName", "Leave Officer",
+                                "department", "Cyber Cell",
+                                "availabilityStatus", "ON_LEAVE"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.availabilityStatus").value("ON_LEAVE"));
+
+        long report1 = submitReport(citizenToken);
+        long report2 = submitReport(citizenToken);
+
+        // 1 & 2. New assignment to BUSY and ON_LEAVE must be rejected (400) and leave history empty
+        mockMvc.perform(post("/api/admin/reports/" + report1 + "/assign")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("investigatorId", busyInvId))))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/admin/reports/" + report1 + "/assign")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("investigatorId", leaveInvId))))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(get("/api/admin/reports/" + report1 + "/assignment-history")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+
+        // Assign report1 to ACTIVE + AVAILABLE investigator
+        mockMvc.perform(post("/api/admin/reports/" + report1 + "/assign")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("investigatorId", availInvId))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.investigatorId").value(availInvId));
+
+        // 3 & 4. Reassignment to BUSY and ON_LEAVE rejected; history stays at 1 and assignment unchanged
+        mockMvc.perform(put("/api/admin/reports/" + report1 + "/reassign")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("investigatorId", busyInvId))))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(put("/api/admin/reports/" + report1 + "/reassign")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("investigatorId", leaveInvId))))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(get("/api/admin/reports/" + report1 + "/assignment-history")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].newInvestigatorId").value(availInvId));
+
+        // 5. Change availInvId to BUSY -> existing assignment/history preserved, cannot take report2
+        mockMvc.perform(put("/api/admin/investigators/" + availInvId)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "displayName", "Now Busy Officer",
+                                "department", "Cyber Cell",
+                                "availabilityStatus", "BUSY"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.availabilityStatus").value("BUSY"));
+
+        mockMvc.perform(get("/api/admin/reports/" + report1)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.currentAssignment.investigatorId").value(availInvId));
+
+        mockMvc.perform(post("/api/admin/reports/" + report2 + "/assign")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("investigatorId", availInvId))))
+                .andExpect(status().isBadRequest());
+    }
 }

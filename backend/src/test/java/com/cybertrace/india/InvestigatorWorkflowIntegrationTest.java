@@ -1,6 +1,7 @@
 package com.cybertrace.india;
 
 import com.cybertrace.india.entity.User;
+import com.cybertrace.india.repository.ScamReportRepository;
 import com.cybertrace.india.repository.UserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -48,6 +49,9 @@ class InvestigatorWorkflowIntegrationTest {
 
     @Autowired
     private UserRepository userRepository;
+
+    @Autowired
+    private ScamReportRepository scamReportRepository;
 
     @Autowired
     private PasswordEncoder passwordEncoder;
@@ -252,17 +256,29 @@ class InvestigatorWorkflowIntegrationTest {
         assignReport(adminToken, reportId, inv.get("id").asLong());
         String invToken = loginInvestigator("inv.wf5@cybertrace.in");
 
-        // After admin assignment, report is UNDER_REVIEW. Investigator advances to UNDER_INVESTIGATION.
+        // After admin assignment, report is UNDER_REVIEW. Investigator advances to UNDER_INVESTIGATION with reason.
         mockMvc.perform(patch("/api/investigator/cases/" + reportId + "/status")
                         .header("Authorization", "Bearer " + invToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("status", "UNDER_INVESTIGATION"))))
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "status", "UNDER_INVESTIGATION",
+                                "reason", "Starting active investigation"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UNDER_INVESTIGATION"));
+
+        // Backward transitions are allowed with a reason
+        mockMvc.perform(patch("/api/investigator/cases/" + reportId + "/status")
+                        .header("Authorization", "Bearer " + invToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "status", "UNDER_REVIEW",
+                                "reason", "Returning to review for verification"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UNDER_REVIEW"));
     }
 
     @Test
-    void investigatorCannotSkipStatusTransition() throws Exception {
+    void missingBlankAndOversizedReasonAreRejected() throws Exception {
         String adminToken = loginWithRole("admin.wf6@example.com", "ADMIN");
         String citizenToken = registerCitizen("citizen.wf6@example.com");
         long reportId = submitReport(citizenToken);
@@ -271,11 +287,25 @@ class InvestigatorWorkflowIntegrationTest {
         assignReport(adminToken, reportId, inv.get("id").asLong());
         String invToken = loginInvestigator("inv.wf6@cybertrace.in");
 
-        // Try to skip directly to RESOLVED from UNDER_REVIEW — invalid
+        // Missing reason
         mockMvc.perform(patch("/api/investigator/cases/" + reportId + "/status")
                         .header("Authorization", "Bearer " + invToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("status", "RESOLVED"))))
+                        .content(objectMapper.writeValueAsString(Map.of("status", "UNDER_INVESTIGATION"))))
+                .andExpect(status().isBadRequest());
+
+        // Blank reason
+        mockMvc.perform(patch("/api/investigator/cases/" + reportId + "/status")
+                        .header("Authorization", "Bearer " + invToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("status", "UNDER_INVESTIGATION", "reason", "   "))))
+                .andExpect(status().isBadRequest());
+
+        // Oversized reason (> 1000 chars)
+        mockMvc.perform(patch("/api/investigator/cases/" + reportId + "/status")
+                        .header("Authorization", "Bearer " + invToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("status", "UNDER_INVESTIGATION", "reason", "a".repeat(1001)))))
                 .andExpect(status().isBadRequest());
     }
 
@@ -293,13 +323,13 @@ class InvestigatorWorkflowIntegrationTest {
         mockMvc.perform(patch("/api/investigator/cases/" + reportId + "/status")
                         .header("Authorization", "Bearer " + invToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("status", "CLOSED"))))
+                        .content(objectMapper.writeValueAsString(Map.of("status", "CLOSED", "reason", "Attempt close"))))
                 .andExpect(status().isBadRequest());
 
         mockMvc.perform(patch("/api/investigator/cases/" + reportId + "/status")
                         .header("Authorization", "Bearer " + invToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("status", "SUBMITTED"))))
+                        .content(objectMapper.writeValueAsString(Map.of("status", "SUBMITTED", "reason", "Attempt submit"))))
                 .andExpect(status().isBadRequest());
     }
 
@@ -317,7 +347,9 @@ class InvestigatorWorkflowIntegrationTest {
         mockMvc.perform(patch("/api/investigator/cases/" + reportId + "/status")
                         .header("Authorization", "Bearer " + invToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("status", "UNDER_INVESTIGATION"))))
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "status", "UNDER_INVESTIGATION",
+                                "reason", "New evidence received"))))
                 .andExpect(status().isOk());
 
         // Activity log should have the status update entry (plus the original CASE_ASSIGNED from admin)
@@ -325,7 +357,9 @@ class InvestigatorWorkflowIntegrationTest {
                         .header("Authorization", "Bearer " + invToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].activityType").value("STATUS_UPDATED"))
-                .andExpect(jsonPath("$[0].actorRole").value("INVESTIGATOR"));
+                .andExpect(jsonPath("$[0].actorRole").value("INVESTIGATOR"))
+                .andExpect(jsonPath("$[0].description").value(
+                        "Investigation status changed from UNDER_REVIEW to UNDER_INVESTIGATION. Reason: New evidence received"));
     }
 
     @Test
@@ -519,5 +553,182 @@ class InvestigatorWorkflowIntegrationTest {
                         .header("Authorization", "Bearer " + inv3Token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Test
+    void backwardTransitionFromResolvedToUnderInvestigationIsAllowedAndRecorded() throws Exception {
+        String adminToken = loginWithRole("admin.bw1@example.com", "ADMIN");
+        String citizenToken = registerCitizen("citizen.bw1@example.com");
+        long reportId = submitReport(citizenToken);
+
+        JsonNode inv = createInvestigator(adminToken, "inv.bw1@cybertrace.in", "CYB-BW1", "BDG-BW1");
+        assignReport(adminToken, reportId, inv.get("id").asLong());
+        String invToken = loginInvestigator("inv.bw1@cybertrace.in");
+
+        mockMvc.perform(patch("/api/investigator/cases/" + reportId + "/status")
+                        .header("Authorization", "Bearer " + invToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "status", "RESOLVED",
+                                "reason", "Initial resolution"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("RESOLVED"));
+
+        mockMvc.perform(patch("/api/investigator/cases/" + reportId + "/status")
+                        .header("Authorization", "Bearer " + invToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "status", "UNDER_INVESTIGATION",
+                                "reason", "New transaction evidence received"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UNDER_INVESTIGATION"));
+
+        mockMvc.perform(get("/api/investigator/cases/" + reportId + "/activity")
+                        .header("Authorization", "Bearer " + invToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].activityType").value("STATUS_UPDATED"))
+                .andExpect(jsonPath("$[0].description").value(
+                        "Investigation status changed from RESOLVED to UNDER_INVESTIGATION. Reason: New transaction evidence received"));
+    }
+
+    @Test
+    void backwardTransitionFromEvidenceVerificationToUnderInvestigationIsAllowedAndRecorded() throws Exception {
+        String adminToken = loginWithRole("admin.bw2@example.com", "ADMIN");
+        String citizenToken = registerCitizen("citizen.bw2@example.com");
+        long reportId = submitReport(citizenToken);
+
+        JsonNode inv = createInvestigator(adminToken, "inv.bw2@cybertrace.in", "CYB-BW2", "BDG-BW2");
+        assignReport(adminToken, reportId, inv.get("id").asLong());
+        String invToken = loginInvestigator("inv.bw2@cybertrace.in");
+
+        mockMvc.perform(patch("/api/investigator/cases/" + reportId + "/status")
+                        .header("Authorization", "Bearer " + invToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "status", "EVIDENCE_VERIFICATION",
+                                "reason", "Checking uploaded receipts"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("EVIDENCE_VERIFICATION"));
+
+        mockMvc.perform(patch("/api/investigator/cases/" + reportId + "/status")
+                        .header("Authorization", "Bearer " + invToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "status", "UNDER_INVESTIGATION",
+                                "reason", "Further tracing required"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UNDER_INVESTIGATION"));
+
+        mockMvc.perform(get("/api/investigator/cases/" + reportId + "/activity")
+                        .header("Authorization", "Bearer " + invToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].activityType").value("STATUS_UPDATED"))
+                .andExpect(jsonPath("$[0].description").value(
+                        "Investigation status changed from EVIDENCE_VERIFICATION to UNDER_INVESTIGATION. Reason: Further tracing required"));
+    }
+
+    @Test
+    void investigatorCannotReopenClosedCase() throws Exception {
+        String adminToken = loginWithRole("admin.bw3@example.com", "ADMIN");
+        String citizenToken = registerCitizen("citizen.bw3@example.com");
+        long reportId = submitReport(citizenToken);
+
+        JsonNode inv = createInvestigator(adminToken, "inv.bw3@cybertrace.in", "CYB-BW3", "BDG-BW3");
+        assignReport(adminToken, reportId, inv.get("id").asLong());
+        String invToken = loginInvestigator("inv.bw3@cybertrace.in");
+
+        var report = scamReportRepository.findById(reportId).orElseThrow();
+        report.setStatus("CLOSED");
+        scamReportRepository.saveAndFlush(report);
+
+        mockMvc.perform(patch("/api/investigator/cases/" + reportId + "/status")
+                        .header("Authorization", "Bearer " + invToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "status", "UNDER_INVESTIGATION",
+                                "reason", "Attempt to reopen closed case"))))
+                .andExpect(status().isBadRequest());
+
+        // Status remains CLOSED and no STATUS_UPDATED activity was recorded
+        mockMvc.perform(get("/api/investigator/cases/" + reportId)
+                        .header("Authorization", "Bearer " + invToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CLOSED"));
+
+        mockMvc.perform(get("/api/investigator/cases/" + reportId + "/activity")
+                        .header("Authorization", "Bearer " + invToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].activityType").value("CASE_ASSIGNED"));
+    }
+
+    @Test
+    void anotherInvestigatorCannotUpdateStatusOfUnownedCase() throws Exception {
+        String adminToken = loginWithRole("admin.bw4@example.com", "ADMIN");
+        String citizenToken = registerCitizen("citizen.bw4@example.com");
+        long reportId = submitReport(citizenToken);
+
+        JsonNode invA = createInvestigator(adminToken, "inv.bw4a@cybertrace.in", "CYB-BW4A", "BDG-BW4A");
+        createInvestigator(adminToken, "inv.bw4b@cybertrace.in", "CYB-BW4B", "BDG-BW4B");
+        assignReport(adminToken, reportId, invA.get("id").asLong());
+
+        String invAToken = loginInvestigator("inv.bw4a@cybertrace.in");
+        String invBToken = loginInvestigator("inv.bw4b@cybertrace.in");
+
+        mockMvc.perform(patch("/api/investigator/cases/" + reportId + "/status")
+                        .header("Authorization", "Bearer " + invBToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "status", "UNDER_INVESTIGATION",
+                                "reason", "Unauthorized update attempt"))))
+                .andExpect(status().isNotFound());
+
+        // Verify Investigator A's case status and activity remain unchanged
+        mockMvc.perform(get("/api/investigator/cases/" + reportId)
+                        .header("Authorization", "Bearer " + invAToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UNDER_REVIEW"));
+
+        mockMvc.perform(get("/api/investigator/cases/" + reportId + "/activity")
+                        .header("Authorization", "Bearer " + invAToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].activityType").value("CASE_ASSIGNED"));
+    }
+
+    @Test
+    void assignedInvestigatorReceivesFullDescriptionAndUnownedInvestigatorIsBlocked() throws Exception {
+        String adminToken = loginWithRole("admin.desc@example.com", "ADMIN");
+        String citizenToken = registerCitizen("citizen.desc@example.com");
+        long reportId = submitReport(citizenToken);
+
+        String fullDescription = "Detailed multi-line fraud statement: transferred funds via UPI after receiving spoofed bank call.";
+        var report = scamReportRepository.findById(reportId).orElseThrow();
+        report.setDescription(fullDescription);
+        scamReportRepository.saveAndFlush(report);
+
+        JsonNode invA = createInvestigator(adminToken, "inv.desca@cybertrace.in", "CYB-DESCA", "BDG-DESCA");
+        createInvestigator(adminToken, "inv.descb@cybertrace.in", "CYB-DESCB", "BDG-DESCB");
+        assignReport(adminToken, reportId, invA.get("id").asLong());
+
+        String invAToken = loginInvestigator("inv.desca@cybertrace.in");
+        String invBToken = loginInvestigator("inv.descb@cybertrace.in");
+
+        // List endpoint returns full description for assigned Investigator A
+        mockMvc.perform(get("/api/investigator/cases")
+                        .header("Authorization", "Bearer " + invAToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].description").value(fullDescription));
+
+        // Detail endpoint returns full description for assigned Investigator A
+        mockMvc.perform(get("/api/investigator/cases/" + reportId)
+                        .header("Authorization", "Bearer " + invAToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.description").value(fullDescription));
+
+        // Another Investigator cannot access that report's description
+        mockMvc.perform(get("/api/investigator/cases/" + reportId)
+                        .header("Authorization", "Bearer " + invBToken))
+                .andExpect(status().isNotFound());
     }
 }

@@ -774,7 +774,7 @@ export default function LoginPage() {
       {/* Footer Disclaimer */}
       <footer className="border-t border-slate-200 py-4 bg-white">
         <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-10 xl:px-14 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 text-center sm:text-left">
-          <span>CyberTrace-India • Unified Authentication Gateway (Prototype)</span>
+          <span>CyberTrace-India • Unified Authentication Gateway</span>
           <span>Emergency Cyber Fraud Reporting Toll-Free: 1930</span>
         </div>
       </footer>

@@ -1,16 +1,19 @@
 import React, { useState } from 'react';
 import type { InvestigatorCase } from '../../types/investigator';
 import type { DemoInvestigator } from '../../types/allocation';
+import type { BackendAdminInvestigator } from '../../services/adminApi';
 import { CasePriorityBadge } from '../investigator/CaseStatusBadge';
 
 interface CaseAllocationSectionProps {
   cases: InvestigatorCase[];
   investigators: DemoInvestigator[];
+  backendInvestigators?: BackendAdminInvestigator[];
+  evidenceCounts?: Record<string, number | null>;
   onAssign: (
     caseId: string,
     investigatorId: string,
     notes?: string
-  ) => { success: boolean; error?: string };
+  ) => Promise<{ success: boolean; error?: string }> | { success: boolean; error?: string };
   onInspectCase: (caseItem: InvestigatorCase) => void;
   preselectedCaseId?: string | null;
 }
@@ -18,10 +21,29 @@ interface CaseAllocationSectionProps {
 export default function CaseAllocationSection({
   cases,
   investigators,
+  backendInvestigators = [],
+  evidenceCounts,
   onAssign,
   onInspectCase,
   preselectedCaseId,
 }: CaseAllocationSectionProps) {
+  const getEligibility = (cyberId: string): { eligible: boolean; reason?: string } => {
+    const backendInv = backendInvestigators.find((b) => b.cyberId === cyberId);
+    if (!backendInv) return { eligible: true };
+    if (backendInv.accountStatus !== 'ACTIVE') {
+      return { eligible: false, reason: backendInv.accountStatus === 'SUSPENDED' ? 'Suspended' : 'Inactive' };
+    }
+    if (backendInv.availabilityStatus === 'BUSY') {
+      return { eligible: false, reason: 'Busy' };
+    }
+    if (backendInv.availabilityStatus === 'ON_LEAVE') {
+      return { eligible: false, reason: 'On Leave' };
+    }
+    if (backendInv.availabilityStatus !== 'AVAILABLE') {
+      return { eligible: false, reason: backendInv.availabilityStatus };
+    }
+    return { eligible: true };
+  };
   const [selectedCaseId, setSelectedCaseId] = useState<string>(() => {
     if (preselectedCaseId) return preselectedCaseId;
     const firstUnassigned = cases.find((c) => !c.assignedInvestigatorId);
@@ -48,16 +70,15 @@ export default function CaseAllocationSection({
     return { total: assigned.length, active, resolved };
   };
 
-  const handleConfirmAssignment = (e: React.FormEvent) => {
+  const handleConfirmAssignment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedCase || !selectedInvestigator) return;
+    if (isSubmitting || !selectedCase || !selectedInvestigator) return;
 
     setIsSubmitting(true);
     setFeedback(null);
 
-    setTimeout(() => {
-      const result = onAssign(selectedCase.id, selectedInvestigator.cyberId, assignmentNote);
-      setIsSubmitting(false);
+    const result = await onAssign(selectedCase.id, selectedInvestigator.cyberId, assignmentNote);
+    setIsSubmitting(false);
 
       if (result.success) {
         setFeedback({
@@ -71,7 +92,6 @@ export default function CaseAllocationSection({
           message: result.error || 'Failed to complete case allocation.',
         });
       }
-    }, 250);
   };
 
   return (
@@ -196,7 +216,15 @@ export default function CaseAllocationSection({
                 <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">
                   <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Evidence Files</span>
                   <span className="font-bold text-slate-800 text-xs mt-0.5 block">
-                    {selectedCase.evidenceFiles.length} file{selectedCase.evidenceFiles.length !== 1 ? 's' : ''} attached
+                    {(() => {
+                      if (!evidenceCounts) {
+                        return `${selectedCase.evidenceFiles.length} file${selectedCase.evidenceFiles.length !== 1 ? 's' : ''} attached`;
+                      }
+                      const count = evidenceCounts[selectedCase.id];
+                      if (count === undefined) return 'Loading...';
+                      if (count === null) return 'Unavailable';
+                      return `${count} file${count !== 1 ? 's' : ''} attached`;
+                    })()}
                   </span>
                 </div>
               </div>
@@ -253,14 +281,17 @@ export default function CaseAllocationSection({
                 {investigators.map((inv) => {
                   const isSelected = selectedInvestigatorId === inv.cyberId;
                   const stats = getInvestigatorStats(inv.cyberId);
+                  const eligibility = getEligibility(inv.cyberId);
 
                   return (
                     <label
                       key={inv.cyberId}
-                      className={`block p-3 rounded-xl border cursor-pointer transition-all ${
-                        isSelected
-                          ? 'border-emerald-600 bg-emerald-50/50 shadow-xs ring-1 ring-emerald-500'
-                          : 'border-slate-200 hover:border-slate-300 bg-white'
+                      className={`block p-3 rounded-xl border transition-all ${
+                        !eligibility.eligible
+                          ? 'border-slate-200 bg-slate-50 opacity-60 cursor-not-allowed'
+                          : isSelected
+                          ? 'border-emerald-600 bg-emerald-50/50 shadow-xs ring-1 ring-emerald-500 cursor-pointer'
+                          : 'border-slate-200 hover:border-slate-300 bg-white cursor-pointer'
                       }`}
                     >
                       <div className="flex items-start justify-between">
@@ -268,13 +299,23 @@ export default function CaseAllocationSection({
                           <input
                             type="radio"
                             name="investigatorSelection"
-                            id="investigator-workload-select"
-                            checked={isSelected}
-                            onChange={() => setSelectedInvestigatorId(inv.cyberId)}
-                            className="text-emerald-600 focus:ring-emerald-500"
+                            id={`investigator-workload-select-${inv.cyberId}`}
+                            checked={isSelected && eligibility.eligible}
+                            disabled={!eligibility.eligible}
+                            onChange={() => {
+                              if (eligibility.eligible) setSelectedInvestigatorId(inv.cyberId);
+                            }}
+                            className="text-emerald-600 focus:ring-emerald-500 disabled:opacity-50"
                           />
                           <div>
-                            <span className="font-bold text-slate-900 text-xs block">{inv.name}</span>
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-bold text-slate-900 text-xs">{inv.name}</span>
+                              {!eligibility.eligible && eligibility.reason && (
+                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 uppercase">
+                                  {eligibility.reason}
+                                </span>
+                              )}
+                            </div>
                             <span className="text-[10px] text-slate-500 font-mono block">
                               {inv.cyberId} • {inv.rank}
                             </span>

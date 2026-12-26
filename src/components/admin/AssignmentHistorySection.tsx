@@ -1,10 +1,63 @@
+import { useState, useEffect, useCallback } from 'react';
 import type { CaseAssignmentRecord } from '../../types/allocation';
+import type { InvestigatorCase } from '../../types/investigator';
+import {
+  fetchReportAssignmentHistory,
+  type BackendAssignmentHistory,
+} from '../../services/adminApi';
 
 interface AssignmentHistorySectionProps {
-  history: CaseAssignmentRecord[];
+  history?: CaseAssignmentRecord[];
+  cases?: InvestigatorCase[];
 }
 
-export default function AssignmentHistorySection({ history }: AssignmentHistorySectionProps) {
+export default function AssignmentHistorySection({
+  cases = [],
+}: AssignmentHistorySectionProps) {
+  const [entries, setEntries] = useState<BackendAssignmentHistory[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadHistory = useCallback(async () => {
+    if (cases.length === 0) {
+      setEntries([]);
+      setIsLoading(false);
+      setError(null);
+      return;
+    }
+
+    setIsLoading(true);
+    setError(null);
+    try {
+      const results = await Promise.allSettled(
+        cases.map((c) => fetchReportAssignmentHistory(c.id))
+      );
+      const collected: BackendAssignmentHistory[] = [];
+      let failedCount = 0;
+      for (const res of results) {
+        if (res.status === 'fulfilled') {
+          collected.push(...res.value);
+        } else {
+          failedCount++;
+        }
+      }
+      collected.sort(
+        (a, b) => new Date(b.assignedAt).getTime() - new Date(a.assignedAt).getTime()
+      );
+      setEntries(collected);
+      if (failedCount === results.length && results.length > 0) {
+        setError('Failed to load assignment history from backend.');
+      }
+    } catch {
+      setError('Failed to load assignment history.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [cases]);
+
+  useEffect(() => {
+    void loadHistory();
+  }, [loadHistory]);
   return (
     <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden">
       <div className="p-5 border-b border-slate-100 flex items-center justify-between">
@@ -19,7 +72,7 @@ export default function AssignmentHistorySection({ history }: AssignmentHistoryS
           </p>
         </div>
         <span className="text-xs font-mono font-bold text-slate-500">
-          {history.length} logged assignments
+          {entries.length} logged assignments
         </span>
       </div>
 
@@ -37,28 +90,47 @@ export default function AssignmentHistorySection({ history }: AssignmentHistoryS
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {history.length === 0 ? (
+            {isLoading ? (
+              <tr>
+                <td colSpan={7} className="py-8 text-center text-slate-500">
+                  Loading assignment history...
+                </td>
+              </tr>
+            ) : error ? (
+              <tr>
+                <td colSpan={7} className="py-8 text-center text-rose-600">
+                  <span className="mr-3">{error}</span>
+                  <button
+                    type="button"
+                    onClick={() => void loadHistory()}
+                    className="px-3 py-1 rounded bg-slate-100 text-slate-700 font-semibold hover:bg-slate-200"
+                  >
+                    Retry
+                  </button>
+                </td>
+              </tr>
+            ) : entries.length === 0 ? (
               <tr>
                 <td colSpan={7} className="py-8 text-center text-slate-400">
                   No allocation history entries recorded yet.
                 </td>
               </tr>
             ) : (
-              history.map((record) => (
+              entries.map((record) => (
                 <tr key={record.id} className="hover:bg-slate-50/75 transition-colors">
                   <td className="py-3 px-4 font-mono font-bold text-emerald-800">
-                    {record.caseRef}
+                    {record.caseReference}
                   </td>
                   <td className="py-3 px-4">
                     <span
                       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                        record.action === 'Reassignment'
+                        record.actionType === 'REASSIGNED'
                           ? 'bg-purple-100 text-purple-800'
                           : 'bg-emerald-100 text-emerald-800'
                       }`}
                     >
                       <span className="w-1.5 h-1.5 rounded-full bg-current"></span>
-                      {record.action}
+                      {record.actionType}
                     </span>
                   </td>
                   <td className="py-3 px-4 font-bold text-slate-900">
@@ -73,14 +145,14 @@ export default function AssignmentHistorySection({ history }: AssignmentHistoryS
                       <span className="text-slate-400 italic text-[11px]">None (New Filing)</span>
                     )}
                   </td>
-                  <td className="py-3 px-4 font-semibold text-slate-700">
-                    {record.assignedByAdminName}
+                  <td className="py-3 px-4 font-mono font-semibold text-slate-700">
+                    Admin #{record.adminUserId}
                   </td>
                   <td className="py-3 px-4 font-mono text-[11px] text-slate-500 whitespace-nowrap">
-                    {record.timestamp}
+                    {new Date(record.assignedAt).toLocaleString('en-IN')}
                   </td>
                   <td className="py-3 px-4 text-slate-600 max-w-xs truncate text-[11px]">
-                    {record.notes || 'Routine case assignment.'}
+                    {record.notes?.trim() || '—'}
                   </td>
                 </tr>
               ))

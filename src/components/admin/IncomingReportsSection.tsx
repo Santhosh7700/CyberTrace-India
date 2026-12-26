@@ -4,12 +4,14 @@ import { CasePriorityBadge } from '../investigator/CaseStatusBadge';
 
 interface IncomingReportsSectionProps {
   cases: InvestigatorCase[];
+  evidenceCounts?: Record<string, number | null>;
   onInspectCase: (caseItem: InvestigatorCase) => void;
   onAllocateCase: (caseItem: InvestigatorCase) => void;
 }
 
 export default function IncomingReportsSection({
   cases,
+  evidenceCounts,
   onInspectCase,
   onAllocateCase,
 }: IncomingReportsSectionProps) {
@@ -175,7 +177,15 @@ export default function IncomingReportsSection({
                           <svg className="w-3.5 h-3.5 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
                           </svg>
-                          {c.evidenceFiles.length} file{c.evidenceFiles.length !== 1 ? 's' : ''}
+                          {(() => {
+                            if (!evidenceCounts) {
+                              return `${c.evidenceFiles.length} file${c.evidenceFiles.length !== 1 ? 's' : ''}`;
+                            }
+                            const count = evidenceCounts[c.id];
+                            if (count === undefined) return 'Loading...';
+                            if (count === null) return 'Unavailable';
+                            return `${count} file${count !== 1 ? 's' : ''}`;
+                          })()}
                         </span>
                       </td>
                       <td className="py-3 px-4">

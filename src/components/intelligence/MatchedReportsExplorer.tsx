@@ -110,7 +110,7 @@ export default function MatchedReportsExplorer({
           </div>
           <h3 className="text-base font-bold text-slate-900">Pattern-Matched Reports Dossier</h3>
           <p className="text-xs text-slate-500">
-            Inspect individual synthetic citizen reports linked by the pattern detection engine
+            Inspect individual citizen reports linked by the pattern detection engine
           </p>
         </div>
 
@@ -333,7 +333,7 @@ export default function MatchedReportsExplorer({
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div>
                 <span className="text-[10px] uppercase font-bold text-blue-700 tracking-wider">
-                  Synthetic Case Dossier
+                  Case Dossier
                 </span>
                 <h4 className="font-mono text-lg font-extrabold text-slate-900">{inspectReport.referenceId}</h4>
               </div>

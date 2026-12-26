@@ -48,7 +48,7 @@ export default function CategorySummaryWidget({
             Scam Category Classification Summary
           </h4>
           <p className="text-[11px] text-slate-500">
-            Registered complaint distribution across {total} synthetic cases. Click a category to highlight its cases.
+            Registered complaint distribution across {total} analyzed cases. Click a category to highlight its cases.
           </p>
         </div>
         {selectedCategory && selectedCategory !== 'ALL' && (
@@ -91,7 +91,7 @@ export default function CategorySummaryWidget({
 
               <div className="flex items-center justify-between text-[11px] font-mono font-semibold">
                 <span className={isSelected ? 'text-blue-700' : 'text-slate-700'}>{item.percentage}%</span>
-                <span className={isSelected ? 'text-blue-700' : 'text-slate-700'}>₹{(item.totalLoss / 1000).toFixed(0)}k</span>
+                <span className={isSelected ? 'text-blue-700' : 'text-slate-700'}>₹{item.totalLoss.toLocaleString('en-IN')}</span>
               </div>
             </div>
           );

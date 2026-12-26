@@ -542,7 +542,7 @@ export default function RegisterPage() {
       {/* Footer Disclaimer */}
       <footer className="border-t border-slate-200 py-4 bg-white">
         <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-10 xl:px-14 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 text-center sm:text-left">
-          <span>CyberTrace-India • Citizen Cybercrime Reporting System Prototype</span>
+          <span>CyberTrace-India • Citizen Cybercrime Reporting System</span>
           <span>Not an official government portal. For urgent emergency cyber fraud, call 1930.</span>
         </div>
       </footer>
@@ -568,7 +568,7 @@ export default function RegisterPage() {
               {activeModal === 'terms' ? (
                 <>
                   <p>
-                    <strong>1. Platform Purpose:</strong> CyberTrace-India is an independent system prototype intended for educational, informational, and mock incident reporting demonstration.
+                    <strong>1. Platform Purpose:</strong> CyberTrace-India is a citizen cybercrime reporting and case-tracking system designed to help users submit incident reports, upload supporting evidence, and follow investigation status updates.
                   </p>
                   <p>
                     <strong>2. Citizen Responsibility:</strong> Users agree to submit truthful incident details when using the platform. Submitting false reports or abusive material is prohibited.
@@ -580,13 +580,13 @@ export default function RegisterPage() {
               ) : (
                 <>
                   <p>
-                    <strong>1. Information Collection:</strong> In this prototype phase, no sensitive personal credentials, passwords, or transaction data are permanently recorded or transmitted to third-party databases.
+                    <strong>1. Information We Store:</strong> Your account details (name, email, and mobile number) and the cybercrime reports you submit are stored in the CyberTrace-India application backend database so you can track your cases and authorized personnel can review them.
                   </p>
                   <p>
-                    <strong>2. Data Protection:</strong> Citizen report structures are designed following standard data protection and privacy practices to safeguard victim identity.
+                    <strong>2. Password Handling:</strong> Passwords are stored as BCrypt hashes in the backend database and are not saved in plaintext.
                   </p>
                   <p>
-                    <strong>3. Evidence Confidentiality:</strong> Any uploaded screenshots or digital evidence are intended for authorized investigator analysis and fraud indicator detection only.
+                    <strong>3. Uploaded Evidence:</strong> Digital evidence files and screenshots you attach to a report are stored by the application backend and made available only to authorized roles (you for your own reports, assigned investigators, and administrators for case review).
                   </p>
                 </>
               )}

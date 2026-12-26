@@ -113,9 +113,6 @@ export default function WelcomePage() {
                 <li>Upload digital evidence documents and transaction screenshots</li>
                 <li>Track investigation progress and view assigned case numbers</li>
               </ul>
-              <p className="text-xs text-blue-600 italic pt-1">
-                Note: In this frontend prototype, session state is retained in-memory during page use and resets on a full browser reload.
-              </p>
             </div>
           </div>
 
@@ -144,7 +141,7 @@ export default function WelcomePage() {
 
       {/* Footer */}
       <footer className="border-t border-slate-200 py-4 bg-white text-center text-xs text-slate-500">
-        CyberTrace-India • Citizen Cybercrime Reporting System Prototype (Task 04)
+        CyberTrace-India • Citizen Cybercrime Reporting System
       </footer>
     </div>
   );

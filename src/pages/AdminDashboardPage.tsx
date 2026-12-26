@@ -1,8 +1,23 @@
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
-import { useCaseAllocation } from '../context/useCaseAllocation';
-import type { InvestigatorCase } from '../types/investigator';
+import type { CasePriority, InvestigatorCase } from '../types/investigator';
+import type { DemoInvestigator } from '../types/allocation';
+import type { ScamCategory } from '../types/dashboard';
+import {
+  assignReport,
+  fetchAdminReportDetails,
+  fetchAdminReportEvidence,
+  fetchAllAdminReports,
+  fetchAssignedAdminReports,
+  fetchInvestigators,
+  fetchUnassignedAdminReports,
+  reassignReport,
+  type BackendAdminInvestigator,
+  type BackendAdminReportSummary,
+} from '../services/adminApi';
+import { mapBackendStatusToFrontend } from '../services/investigatorApi';
+import { ApiError } from '../services/apiClient';
 import AdminSidebar, { type AdminTab } from '../components/admin/AdminSidebar';
 import AdminHeader from '../components/admin/AdminHeader';
 import IncomingReportsSection from '../components/admin/IncomingReportsSection';
@@ -13,14 +28,98 @@ import AllCasesMonitoringSection from '../components/admin/AllCasesMonitoringSec
 import AdminProfileSection from '../components/admin/AdminProfileSection';
 import CaseDetailModal from '../components/investigator/CaseDetailModal';
 
+function mapPriority(priority?: string | null): CasePriority {
+  switch (priority?.trim().toUpperCase()) {
+    case 'CRITICAL':
+      return 'Critical';
+    case 'HIGH':
+      return 'High';
+    case 'LOW':
+      return 'Low';
+    default:
+      return 'Medium';
+  }
+}
+
+const VALID_CATEGORIES: ScamCategory[] = [
+  'UPI Fraud',
+  'Phishing',
+  'Fake Investment',
+  'Job Scam',
+  'Online Shopping Fraud',
+  'Social Media Scam',
+  'Other',
+];
+
+function mapCategory(category?: string | null): ScamCategory {
+  if (category && VALID_CATEGORIES.includes(category as ScamCategory)) {
+    return category as ScamCategory;
+  }
+  return 'Other';
+}
+
+function mapBackendReportToCase(r: BackendAdminReportSummary): InvestigatorCase {
+  return {
+    id: String(r.id),
+    referenceId: r.caseReference,
+    assignedInvestigatorId: r.currentAssignment?.cyberId || '',
+    victimName: 'Protected Citizen',
+    category: mapCategory(r.scamCategory),
+    reportedDate: r.submittedAt ? r.submittedAt.split('T')[0] : r.incidentDate || '',
+    amountLost: Number(r.financialLoss ?? 0),
+    priority: mapPriority(r.priority),
+    status: mapBackendStatusToFrontend(r.status),
+    suspectIdentifiers: [],
+    transactionId: r.transactionId || undefined,
+    platform: r.platform || 'Not specified',
+    description: r.description || '',
+    assignedOfficer: r.currentAssignment?.investigatorName || 'Unassigned',
+    evidenceFiles: [],
+    timeline: [],
+  };
+}
+
+function mapBackendInvestigator(
+  inv: BackendAdminInvestigator
+): DemoInvestigator {
+  const parts = inv.displayName.trim().split(/\s+/);
+  const avatarInitials =
+    parts.length >= 2
+      ? `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
+      : inv.displayName.substring(0, 2).toUpperCase();
+  return {
+    cyberId: inv.cyberId,
+    name: inv.displayName,
+    badgeNumber: inv.badgeNumber,
+    rank: inv.rankTitle || 'Investigator',
+    unit: inv.department,
+    department: inv.department,
+    availability:
+      inv.availabilityStatus === 'BUSY'
+        ? 'Active Duty'
+        : inv.availabilityStatus === 'ON_LEAVE'
+        ? 'On Leave'
+        : 'Available',
+    avatarInitials,
+  };
+}
+
 export default function AdminDashboardPage() {
   const { currentUser, logout } = useAuth();
   const navigate = useNavigate();
-  const { cases, investigators, assignmentHistory, assignCase, updateCaseStatus } = useCaseAllocation();
 
   // Navigation tab
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+
+  // Real backend state
+  const [cases, setCases] = useState<InvestigatorCase[]>([]);
+  const [unassignedCases, setUnassignedCases] = useState<InvestigatorCase[]>([]);
+  const [assignedCases, setAssignedCases] = useState<InvestigatorCase[]>([]);
+  const [backendInvestigators, setBackendInvestigators] = useState<BackendAdminInvestigator[]>([]);
+  const [evidenceCounts, setEvidenceCounts] = useState<Record<string, number | null>>({});
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
 
   // Active modal inspection case
   const [inspectedCaseId, setInspectedCaseId] = useState<string | null>(null);
@@ -28,13 +127,118 @@ export default function AdminDashboardPage() {
   // Preselected case for allocation flow
   const [preselectedCaseId, setPreselectedCaseId] = useState<string | null>(null);
 
+  const adminEmail = currentUser?.email ?? null;
+
+  const loadAdminData = useCallback(async () => {
+    if (!adminEmail) {
+      setCases([]);
+      setUnassignedCases([]);
+      setAssignedCases([]);
+      setBackendInvestigators([]);
+      setEvidenceCounts({});
+      setIsLoading(false);
+      setError(null);
+      return;
+    }
+
+    setIsLoading(true);
+    setError(null);
+    try {
+      const [allReports, unassigned, assigned, invList] = await Promise.all([
+        fetchAllAdminReports(),
+        fetchUnassignedAdminReports(),
+        fetchAssignedAdminReports(),
+        fetchInvestigators(),
+      ]);
+      setCases(allReports.map(mapBackendReportToCase));
+      setUnassignedCases(unassigned.map(mapBackendReportToCase));
+      setAssignedCases(assigned.map(mapBackendReportToCase));
+      setBackendInvestigators(invList);
+
+      // Load evidence metadata counts only (no blobs) for all reports
+      const countResults = await Promise.allSettled(
+        allReports.map(async (r) => ({
+          id: String(r.id),
+          count: (await fetchAdminReportEvidence(r.id)).length,
+        }))
+      );
+      const nextCounts: Record<string, number | null> = {};
+      allReports.forEach((r, idx) => {
+        const res = countResults[idx];
+        nextCounts[String(r.id)] = res.status === 'fulfilled' ? res.value.count : null;
+      });
+      setEvidenceCounts(nextCounts);
+    } catch (err) {
+      const message =
+        err instanceof ApiError ? err.message : 'Failed to load Admin dashboard data.';
+      setError(message);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [adminEmail]);
+
+  useEffect(() => {
+    setInspectedCaseId(null);
+    void loadAdminData();
+  }, [loadAdminData]);
+
+  const investigators: DemoInvestigator[] = backendInvestigators.map((inv) =>
+    mapBackendInvestigator(inv)
+  );
+
   const inspectedCase = inspectedCaseId ? cases.find((c) => c.id === inspectedCaseId) || null : null;
 
-  // Dynamic statistics calculated directly from shared mock dataset
+  const handleInspectCase = async (caseItem: InvestigatorCase) => {
+    setInspectedCaseId(caseItem.id);
+    try {
+      const fresh = await fetchAdminReportDetails(caseItem.id);
+      const mapped = mapBackendReportToCase(fresh);
+      setCases((prev) => prev.map((c) => (c.id === mapped.id ? mapped : c)));
+    } catch {
+      // Keep existing summary if detail refresh fails
+    }
+  };
+
+  const handleAssignCase = async (
+    caseId: string,
+    investigatorCyberId: string,
+    notes?: string
+  ): Promise<{ success: boolean; error?: string }> => {
+    const targetInv = backendInvestigators.find((i) => i.cyberId === investigatorCyberId);
+    if (!targetInv) {
+      return { success: false, error: 'Selected investigator not found.' };
+    }
+
+    const targetCase = cases.find((c) => c.id === caseId);
+    const isAlreadyAssigned = Boolean(
+      targetCase?.assignedInvestigatorId && targetCase.assignedInvestigatorId.trim() !== ''
+    );
+
+    try {
+      if (isAlreadyAssigned) {
+        await reassignReport(caseId, {
+          investigatorId: targetInv.id,
+          notes: notes?.trim() || undefined,
+        });
+      } else {
+        await assignReport(caseId, {
+          investigatorId: targetInv.id,
+          notes: notes?.trim() || undefined,
+        });
+      }
+      await loadAdminData();
+      return { success: true };
+    } catch (err) {
+      const message =
+        err instanceof ApiError ? err.message : 'Failed to complete case allocation.';
+      return { success: false, error: message };
+    }
+  };
+
+  // Dynamic statistics calculated from real backend reports & investigators
   const totalReportsCount = cases.length;
-  const unassignedCases = cases.filter((c) => !c.assignedInvestigatorId || c.assignedInvestigatorId.trim() === '');
   const unassignedCount = unassignedCases.length;
-  const assignedCasesCount = totalReportsCount - unassignedCount;
+  const assignedCasesCount = assignedCases.length;
   const totalInvestigatorsCount = investigators.length;
 
   const underInvestigationCount = cases.filter((c) => c.status === 'Under Investigation').length;
@@ -53,12 +257,6 @@ export default function AdminDashboardPage() {
 
   const handleAllocateToOfficer = () => {
     setActiveTab('case-allocation');
-  };
-
-  const handleAssignAction = (caseId: string, investigatorId: string, notes?: string) => {
-    const adminId = currentUser && 'adminId' in currentUser ? currentUser.adminId : 'CT-ADMIN-001';
-    const adminName = currentUser && 'name' in currentUser ? currentUser.name : 'Administrator V. Singhal';
-    return assignCase(caseId, investigatorId, adminId, adminName, notes);
   };
 
   return (
@@ -87,6 +285,24 @@ export default function AdminDashboardPage() {
         />
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-6">
+          {isLoading && (
+            <div className="bg-white rounded-xl border border-slate-200 p-4 text-xs text-slate-600 flex items-center space-x-2">
+              <div className="w-4 h-4 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
+              <span>Loading Admin dashboard data...</span>
+            </div>
+          )}
+          {error && (
+            <div className="bg-rose-50 rounded-xl border border-rose-200 p-4 text-xs text-rose-700 flex items-center justify-between">
+              <span>{error}</span>
+              <button
+                type="button"
+                onClick={() => void loadAdminData()}
+                className="px-3 py-1 rounded bg-white border border-rose-200 font-semibold hover:bg-rose-100"
+              >
+                Retry
+              </button>
+            </div>
+          )}
           
           {/* TAB 1: OVERVIEW */}
           {activeTab === 'overview' && (
@@ -294,7 +510,8 @@ export default function AdminDashboardPage() {
           {activeTab === 'incoming-reports' && (
             <IncomingReportsSection
               cases={cases}
-              onInspectCase={(c) => setInspectedCaseId(c.id)}
+              evidenceCounts={evidenceCounts}
+              onInspectCase={(c) => void handleInspectCase(c)}
               onAllocateCase={handleAllocateDirect}
             />
           )}
@@ -304,8 +521,10 @@ export default function AdminDashboardPage() {
             <CaseAllocationSection
               cases={cases}
               investigators={investigators}
-              onAssign={handleAssignAction}
-              onInspectCase={(c) => setInspectedCaseId(c.id)}
+              backendInvestigators={backendInvestigators}
+              evidenceCounts={evidenceCounts}
+              onAssign={handleAssignCase}
+              onInspectCase={(c) => void handleInspectCase(c)}
               preselectedCaseId={preselectedCaseId}
             />
           )}
@@ -314,9 +533,11 @@ export default function AdminDashboardPage() {
           {activeTab === 'investigators' && (
             <InvestigatorManagementSection
               investigators={investigators}
+              backendInvestigators={backendInvestigators}
               cases={cases}
-              onInspectCase={(c) => setInspectedCaseId(c.id)}
+              onInspectCase={(c) => void handleInspectCase(c)}
               onAllocateNewCase={handleAllocateToOfficer}
+              onRefreshInvestigators={loadAdminData}
             />
           )}
 
@@ -324,36 +545,33 @@ export default function AdminDashboardPage() {
           {activeTab === 'all-cases' && (
             <AllCasesMonitoringSection
               cases={cases}
-              onInspectCase={(c) => setInspectedCaseId(c.id)}
+              onInspectCase={(c) => void handleInspectCase(c)}
               onAllocateCase={handleAllocateDirect}
             />
           )}
 
           {/* TAB 6: ASSIGNMENT HISTORY */}
           {activeTab === 'assignment-history' && (
-            <AssignmentHistorySection history={assignmentHistory} />
+            <AssignmentHistorySection cases={cases} />
           )}
 
           {/* TAB 7: PROFILE */}
           {activeTab === 'profile' && (
             <AdminProfileSection
               currentUser={currentUser}
-              totalAllocationsCount={assignmentHistory.length}
+              totalAllocationsCount={assignedCasesCount}
             />
           )}
 
         </main>
       </div>
 
-      {/* Case Details Inspection Dossier Modal */}
+      {/* Case Details Inspection Dossier Modal (Read-Only for Admin) */}
       {inspectedCase && (
         <CaseDetailModal
           caseItem={inspectedCase}
+          isAdminView
           onClose={() => setInspectedCaseId(null)}
-          onUpdateStatus={(caseId, newStatus, statusNote) => {
-            const adminName = currentUser && 'name' in currentUser ? currentUser.name : 'Directorate Admin';
-            updateCaseStatus(caseId, newStatus, statusNote, adminName);
-          }}
         />
       )}
     </div>

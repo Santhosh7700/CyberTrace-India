@@ -1,8 +1,14 @@
-import { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useState, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
-import { useCaseAllocation } from '../context/useCaseAllocation';
-import type { InvestigationStatus } from '../types/investigator';
+import type { CasePriority, InvestigatorCase } from '../types/investigator';
+import type { ScamCategory } from '../types/dashboard';
+import {
+  fetchAssignedCases,
+  mapBackendStatusToFrontend,
+  type BackendInvestigatorCaseSummary,
+} from '../services/investigatorApi';
+import { ApiError } from '../services/apiClient';
 import InvestigatorSidebar, { type InvestigatorTab } from '../components/investigator/InvestigatorSidebar';
 import InvestigatorHeader from '../components/investigator/InvestigatorHeader';
 import AssignedCasesTable from '../components/investigator/AssignedCasesTable';
@@ -10,28 +16,124 @@ import CaseDetailModal from '../components/investigator/CaseDetailModal';
 import EvidenceReviewSection from '../components/investigator/EvidenceReviewSection';
 import InvestigationHistorySection from '../components/investigator/InvestigationHistorySection';
 import InvestigatorProfileSection from '../components/investigator/InvestigatorProfileSection';
+import FraudIntelligencePage from './FraudIntelligencePage';
 
-export default function InvestigatorDashboardPage() {
+function mapPriority(priority?: string | null): CasePriority {
+  switch (priority?.trim().toUpperCase()) {
+    case 'CRITICAL':
+      return 'Critical';
+    case 'HIGH':
+      return 'High';
+    case 'LOW':
+      return 'Low';
+    default:
+      return 'Medium';
+  }
+}
+
+const VALID_CATEGORIES: ScamCategory[] = [
+  'UPI Fraud',
+  'Phishing',
+  'Fake Investment',
+  'Job Scam',
+  'Online Shopping Fraud',
+  'Social Media Scam',
+  'Other',
+];
+
+function mapCategory(category?: string | null): ScamCategory {
+  if (category && VALID_CATEGORIES.includes(category as ScamCategory)) {
+    return category as ScamCategory;
+  }
+  return 'Other';
+}
+
+function mapBackendCaseToFrontend(
+  item: BackendInvestigatorCaseSummary,
+  officerLabel: string
+): InvestigatorCase {
+  return {
+    id: String(item.reportId),
+    referenceId: item.caseReference,
+    assignedInvestigatorId: officerLabel,
+    victimName: 'Protected Citizen',
+    category: mapCategory(item.scamCategory),
+    reportedDate: item.submittedAt ? item.submittedAt.split('T')[0] : item.incidentDate || '',
+    amountLost: Number(item.financialLoss ?? 0),
+    priority: mapPriority(item.priority),
+    status: mapBackendStatusToFrontend(item.status),
+    suspectIdentifiers: [],
+    platform: item.platform || 'Not specified',
+    description: item.description || '',
+    assignedOfficer: officerLabel,
+    evidenceFiles: [],
+    timeline: [],
+  };
+}
+
+export default function InvestigatorDashboardPage({
+  initialTab = 'overview',
+}: {
+  initialTab?: InvestigatorTab;
+}) {
   const { currentUser, logout } = useAuth();
   const navigate = useNavigate();
-  const { cases: allCases, updateCaseStatus } = useCaseAllocation();
 
   // Active navigation tab
-  const [activeTab, setActiveTab] = useState<InvestigatorTab>('overview');
+  const [activeTab, setActiveTab] = useState<InvestigatorTab>(initialTab);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  // Assigned cases loaded from backend
+  const [cases, setCases] = useState<InvestigatorCase[]>([]);
+  const [isLoadingCases, setIsLoadingCases] = useState<boolean>(true);
+  const [casesError, setCasesError] = useState<string | null>(null);
 
   // Active modal inspection case
   const [inspectedCaseId, setInspectedCaseId] = useState<string | null>(null);
 
-  // Officer Cyber ID for filtering assigned cases (defaulting to CYB-IN-20481)
-  const currentOfficerCyberId =
-    currentUser && 'cyberId' in currentUser ? currentUser.cyberId : 'CYB-IN-20481';
+  const investigatorEmail = currentUser?.email ?? null;
+  const officerLabel =
+    currentUser && 'name' in currentUser
+      ? currentUser.name
+      : investigatorEmail || 'Assigned Investigator';
 
-  // Filter cases assigned to this logged-in officer
-  const cases = allCases.filter((c) => c.assignedInvestigatorId === currentOfficerCyberId);
+  const loadCases = useCallback(async () => {
+    if (!investigatorEmail) {
+      setCases([]);
+      setIsLoadingCases(false);
+      setCasesError(null);
+      return;
+    }
 
-  // Inspected case derived from shared allocation store
-  const inspectedCase = inspectedCaseId ? allCases.find((c) => c.id === inspectedCaseId) || null : null;
+    setCases([]);
+    setIsLoadingCases(true);
+    setCasesError(null);
+    try {
+      const data = await fetchAssignedCases();
+      setCases(data.map((item) => mapBackendCaseToFrontend(item, officerLabel)));
+    } catch (err) {
+      const message =
+        err instanceof ApiError
+          ? err.message
+          : 'Failed to load assigned cases. Please try again.';
+      setCasesError(message);
+    } finally {
+      setIsLoadingCases(false);
+    }
+  }, [investigatorEmail, officerLabel]);
+
+  useEffect(() => {
+    setInspectedCaseId(null);
+    void loadCases();
+  }, [loadCases]);
+
+  const inspectedCase = inspectedCaseId
+    ? cases.find((c) => c.id === inspectedCaseId) || null
+    : null;
 
   // Statistics
   const totalAssignedCases = cases.length;
@@ -48,14 +150,9 @@ export default function InvestigatorDashboardPage() {
     navigate('/login');
   };
 
-  const handleUpdateStatus = (caseId: string, newStatus: InvestigationStatus, statusNote: string) => {
-    const officerName =
-      currentUser && 'name' in currentUser ? `${currentUser.name} (${currentOfficerCyberId})` : undefined;
-    updateCaseStatus(caseId, newStatus, statusNote, officerName);
-  };
-
-  const handleQuickStatusChange = (caseId: string, newStatus: InvestigationStatus) => {
-    handleUpdateStatus(caseId, newStatus, `Stage updated to ${newStatus} from quick-action switcher.`);
+  const handleCaseUpdated = (updatedSummary: BackendInvestigatorCaseSummary) => {
+    const mapped = mapBackendCaseToFrontend(updatedSummary, officerLabel);
+    setCases((prev) => prev.map((c) => (c.id === mapped.id ? mapped : c)));
   };
 
   return (
@@ -64,10 +161,6 @@ export default function InvestigatorDashboardPage() {
       <InvestigatorSidebar
         activeTab={activeTab}
         onSelectTab={(tab) => {
-          if (tab === 'fraud-intelligence') {
-            navigate('/intelligence');
-            return;
-          }
           setActiveTab(tab);
         }}
         onLogout={handleLogout}
@@ -91,21 +184,16 @@ export default function InvestigatorDashboardPage() {
         {/* Dynamic Workspace Container */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1400px] w-full mx-auto space-y-6">
           
-          {/* Prototype Demonstration Alert Banner */}
+          {/* Investigator Workspace Banner */}
           <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl flex items-center justify-between text-xs text-indigo-950 flex-wrap gap-2">
             <div className="flex items-center space-x-2">
               <span className="w-2 h-2 rounded-full bg-indigo-600 shrink-0"></span>
               <span>
-                <strong>Investigator Workspace (Prototype Demonstration):</strong> You are authenticated as{' '}
-                <span className="font-bold">Inspector Rajesh Deshmukh</span> (CYB-IN-20481). Status changes persist in active session.
+                <strong>Investigator Workspace:</strong> Authenticated as{' '}
+                <span className="font-bold">{officerLabel}</span>
+                {investigatorEmail ? ` (${investigatorEmail})` : ''}.
               </span>
             </div>
-            <Link
-              to="/intelligence"
-              className="text-xs font-bold text-indigo-700 hover:text-indigo-900 underline"
-            >
-              Open Fraud Intelligence Module →
-            </Link>
           </div>
 
           {/* TAB 1: OVERVIEW DASHBOARD */}
@@ -166,31 +254,13 @@ export default function InvestigatorDashboardPage() {
                 </div>
               </div>
 
-              {/* Quick Jump Callout to Fraud Intelligence */}
-              <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white rounded-2xl p-6 shadow-md border border-slate-800 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-                <div>
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-[10px] font-bold uppercase tracking-wider mb-2">
-                    <span className="w-1.5 h-1.5 rounded-full bg-indigo-400"></span>
-                    Integrated Pattern Engine
-                  </div>
-                  <h3 className="text-lg font-bold text-white">Cross-Incident Fraud Intelligence Analysis</h3>
-                  <p className="text-xs text-slate-300 max-w-2xl mt-1 leading-relaxed">
-                    Compare suspect UPI VPAs, phone numbers, email domains, and phishing URLs across all citizen reports using the interactive bipartite network graph.
-                  </p>
-                </div>
-                <Link
-                  to="/intelligence"
-                  className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition-colors shadow-sm shrink-0"
-                >
-                  Launch Fraud Intelligence Engine →
-                </Link>
-              </div>
-
               {/* Assigned Cases Table */}
               <AssignedCasesTable
                 cases={cases}
+                isLoading={isLoadingCases}
+                error={casesError}
+                onRetry={() => void loadCases()}
                 onInspectCase={(c) => setInspectedCaseId(c.id)}
-                onQuickStatusChange={handleQuickStatusChange}
               />
             </div>
           )}
@@ -200,8 +270,10 @@ export default function InvestigatorDashboardPage() {
             <div className="space-y-6">
               <AssignedCasesTable
                 cases={cases}
+                isLoading={isLoadingCases}
+                error={casesError}
+                onRetry={() => void loadCases()}
                 onInspectCase={(c) => setInspectedCaseId(c.id)}
-                onQuickStatusChange={handleQuickStatusChange}
               />
             </div>
           )}
@@ -212,6 +284,11 @@ export default function InvestigatorDashboardPage() {
               cases={cases}
               onInspectCase={(c) => setInspectedCaseId(c.id)}
             />
+          )}
+
+          {/* TAB 4: FRAUD INTELLIGENCE (embedded in Investigator layout) */}
+          {activeTab === 'fraud-intelligence' && (
+            <FraudIntelligencePage embedded />
           )}
 
           {/* TAB 5: INVESTIGATION HISTORY */}
@@ -238,7 +315,7 @@ export default function InvestigatorDashboardPage() {
         <CaseDetailModal
           caseItem={inspectedCase}
           onClose={() => setInspectedCaseId(null)}
-          onUpdateStatus={handleUpdateStatus}
+          onCaseUpdated={handleCaseUpdated}
         />
       )}
     </div>

@@ -9,7 +9,7 @@ export default function IntelligenceOverviewCards({ summary }: Props) {
     {
       label: 'Reports Analysed',
       val: summary.totalReports,
-      desc: 'Synthetic incidents processed',
+      desc: 'Citizen reports processed',
       color: 'blue',
       icon: 'reports',
     },
@@ -56,11 +56,11 @@ export default function IntelligenceOverviewCards({ summary }: Props) {
         <div>
           <h2 className="text-lg font-bold text-slate-900">Pattern Analysis Overview</h2>
           <p className="text-xs text-slate-500">
-            Real-time heuristic aggregations computed directly from 18 synthetic incident reports
+            Real-time aggregations computed directly from {summary.totalReports} analyzed citizen reports
           </p>
         </div>
         <span className="text-xs font-semibold px-2.5 py-1 rounded-md bg-blue-50 text-blue-800 border border-blue-200 self-start sm:self-auto font-mono">
-          Engine Status: Active (100% In-Memory)
+          Engine Status: Live Backend
         </span>
       </div>
 

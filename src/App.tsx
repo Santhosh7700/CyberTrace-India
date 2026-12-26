@@ -6,7 +6,6 @@ import LandingPage from './pages/LandingPage';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import DashboardPage from './pages/DashboardPage';
-import FraudIntelligencePage from './pages/FraudIntelligencePage';
 import InvestigatorDashboardPage from './pages/InvestigatorDashboardPage';
 import AdminDashboardPage from './pages/AdminDashboardPage';
 
@@ -26,7 +25,7 @@ function App() {
               path="/intelligence"
               element={
                 <ProtectedRoute allowedRole="investigator">
-                  <FraudIntelligencePage />
+                  <InvestigatorDashboardPage initialTab="fraud-intelligence" />
                 </ProtectedRoute>
               }
             />

@@ -25,7 +25,7 @@ public class AdminInvestigatorService {
     private static final String ROLE_INVESTIGATOR = "INVESTIGATOR";
     private static final Set<String> ALLOWED_ACCOUNT_STATUSES = Set.of("ACTIVE", "INACTIVE", "SUSPENDED");
     private static final Set<String> ALLOWED_AVAILABILITY_STATUSES = Set.of(
-            "AVAILABLE", "ACTIVE_DUTY", "HIGH_WORKLOAD", "ON_LEAVE"
+            "AVAILABLE", "BUSY", "ON_LEAVE"
     );
 
     private final UserRepository userRepository;

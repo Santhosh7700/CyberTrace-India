@@ -64,10 +64,6 @@ export default function InvestigatorProfileSection({
               <p className="font-extrabold text-emerald-700 text-base mt-0.5">{resolvedCount} Cases</p>
             </div>
           </div>
-
-          <div className="p-4 bg-amber-50 rounded-xl border border-amber-200 text-[11px] text-amber-900 leading-relaxed">
-            <strong>Demonstration Prototype Note:</strong> This officer credential profile is mock demonstration data for CyberTrace India. In production systems, officer profiles authenticate via National Cyber Crime Reporting Portal (NCRP) single sign-on with PKI smart-cards.
-          </div>
         </div>
       </div>
     </div>

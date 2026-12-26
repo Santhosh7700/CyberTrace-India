@@ -91,7 +91,7 @@ export default function AnalyticsVisualizations({ reports, indicators }: Props) 
       <div className="border-b border-slate-200 pb-3">
         <h3 className="text-base font-bold text-slate-900">Fraud Intelligence & Pattern Analytics</h3>
         <p className="text-xs text-slate-500">
-          Six dynamic analytical dimensions compiled directly from 18 synthetic incident records
+          Six dynamic analytical dimensions compiled directly from {reports.length} analyzed incident records
         </p>
       </div>
 

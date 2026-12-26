@@ -1,7 +1,30 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { SYNTHETIC_REPORTS } from '../data/syntheticReports';
-import { analyzeReports } from '../services/intelligenceEngine';
+import { useAuth } from '../context/useAuth';
+import {
+  fetchCategoryIntelligence,
+  fetchIndicatorDetail,
+  fetchIntelligenceOverview,
+  fetchMatchedIndicators,
+  type BackendCategoryIntelligence,
+  type BackendIndicatorDetail,
+  type BackendIntelligenceOverview,
+  type BackendMatchedIndicator,
+} from '../services/intelligenceApi';
+import {
+  fetchAssignedCases,
+  type BackendInvestigatorCaseSummary,
+} from '../services/investigatorApi';
+import { ApiError } from '../services/apiClient';
+import type {
+  FraudPattern,
+  IndicatorType,
+  IntelligenceSummary,
+  MatchedIndicator,
+  NetworkGraphData,
+  SyntheticReport,
+} from '../types/intelligence';
+import type { ScamCategory } from '../types/dashboard';
 import IntelligenceOverviewCards from '../components/intelligence/IntelligenceOverviewCards';
 import IndicatorAnalysisSection from '../components/intelligence/IndicatorAnalysisSection';
 import type { IndicatorFilter } from '../components/intelligence/IndicatorAnalysisSection';
@@ -23,7 +46,11 @@ function getInitialMaskPref(): boolean {
   return true; // default: masked
 }
 
-export default function FraudIntelligencePage() {
+export default function FraudIntelligencePage({
+  embedded = false,
+}: {
+  embedded?: boolean;
+} = {}) {
   const [activeTab, setActiveTab] = useState<'overview' | 'graph' | 'indicators' | 'explorer' | 'analytics'>(
     'overview'
   );
@@ -48,10 +75,197 @@ export default function FraudIntelligencePage() {
 
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('ALL');
 
-  // Run the in-memory Pattern Detection Engine on the synthetic dataset
+  const { currentUser } = useAuth();
+  const userEmail = currentUser?.email ?? null;
+
+  const [overview, setOverview] = useState<BackendIntelligenceOverview | null>(null);
+  const [assignedCases, setAssignedCases] = useState<BackendInvestigatorCaseSummary[]>([]);
+  const [matchedIndicators, setMatchedIndicators] = useState<BackendMatchedIndicator[]>([]);
+  const [indicatorDetails, setIndicatorDetails] = useState<BackendIndicatorDetail[]>([]);
+  const [categories, setCategories] = useState<BackendCategoryIntelligence[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadIntelligence = useCallback(async () => {
+    if (!userEmail) {
+      setOverview(null);
+      setAssignedCases([]);
+      setMatchedIndicators([]);
+      setIndicatorDetails([]);
+      setCategories([]);
+      setIsLoading(false);
+      setError(null);
+      return;
+    }
+
+    setIsLoading(true);
+    setError(null);
+    try {
+      const [assigned, ov, indPage, cats] = await Promise.all([
+        fetchAssignedCases(),
+        fetchIntelligenceOverview(),
+        fetchMatchedIndicators({ page: 0, size: 50 }),
+        fetchCategoryIntelligence(),
+      ]);
+      const indicatorsList = indPage.content || [];
+      setAssignedCases(assigned || []);
+      setOverview(ov);
+      setMatchedIndicators(indicatorsList);
+      setCategories(cats || []);
+
+      if (indicatorsList.length > 0) {
+        const details = await Promise.all(
+          indicatorsList.map((ind) =>
+            fetchIndicatorDetail(ind.identifierType, ind.indicatorId)
+          )
+        );
+        setIndicatorDetails(details);
+      } else {
+        setIndicatorDetails([]);
+      }
+    } catch (err) {
+      const message =
+        err instanceof ApiError ? err.message : 'Failed to load fraud intelligence data.';
+      setError(message);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [userEmail]);
+
+  useEffect(() => {
+    void loadIntelligence();
+  }, [loadIntelligence]);
+
+  // Merge ALL assigned cases (matched + isolated) with real backend indicator details
   const analysisResult = useMemo(() => {
-    return analyzeReports(SYNTHETIC_REPORTS);
-  }, []);
+    const reportsById = new Map<string, SyntheticReport>();
+
+    for (const c of assignedCases) {
+      const key = String(c.reportId);
+      reportsById.set(key, {
+        id: key,
+        referenceId: c.caseReference,
+        victimName: 'Protected Citizen',
+        category: c.scamCategory as ScamCategory,
+        reportedDate: c.submittedAt ? c.submittedAt.split('T')[0] : c.incidentDate || '',
+        amountLost: Number(c.financialLoss ?? 0),
+        suspectIdentifiers: [],
+        platform: c.platform || '',
+        description: c.description || '',
+      });
+    }
+
+    for (const detail of indicatorDetails) {
+      const lowerType = detail.identifierType.toLowerCase() as IndicatorType;
+      for (const lr of detail.linkedReports || []) {
+        const key = String(lr.reportId);
+        let rep = reportsById.get(key);
+        if (!rep) {
+          rep = {
+            id: key,
+            referenceId: lr.caseReference,
+            victimName: 'Protected Citizen',
+            category: lr.scamCategory as ScamCategory,
+            reportedDate: lr.submittedAt ? lr.submittedAt.split('T')[0] : '',
+            amountLost: Number(lr.financialLoss ?? 0),
+            suspectIdentifiers: [],
+            platform: '',
+            description: '',
+          };
+          reportsById.set(key, rep);
+        }
+        const alreadyHas = rep.suspectIdentifiers.some(
+          (i) => i.type === lowerType && i.normalized === detail.normalizedValue
+        );
+        if (!alreadyHas) {
+          rep.suspectIdentifiers.push({
+            type: lowerType,
+            value: detail.normalizedValue,
+            normalized: detail.normalizedValue,
+          });
+        }
+      }
+    }
+
+    const reports: SyntheticReport[] = Array.from(reportsById.values());
+
+    const mappedIndicators: MatchedIndicator[] = matchedIndicators.map((ind) => {
+      const lowerType = ind.identifierType.toLowerCase() as IndicatorType;
+      const count = ind.linkedReportCount;
+      const status: MatchedIndicator['status'] =
+        count >= 3 ? 'High Match' : count >= 2 ? 'Medium Match' : 'Isolated';
+      const matchedDetail = indicatorDetails.find(
+        (d) =>
+          d.indicatorId === ind.indicatorId &&
+          d.identifierType.toUpperCase() === ind.identifierType.toUpperCase()
+      );
+      const detailDates = matchedDetail?.linkedReports
+        .map((r) => (r.submittedAt ? r.submittedAt.split('T')[0] : ''))
+        .filter(Boolean)
+        .sort();
+      const numericReportIds = matchedDetail
+        ? matchedDetail.linkedReports.map((r) => String(r.reportId))
+        : [];
+      return {
+        type: lowerType,
+        value: ind.normalizedValue,
+        displayValue: ind.normalizedValue,
+        count,
+        reportIds: numericReportIds,
+        reportRefs: ind.caseReferences || [],
+        categories: (ind.scamCategories || []) as ScamCategory[],
+        firstReportedDate: detailDates && detailDates.length > 0 ? detailDates[0] : '',
+        lastReportedDate:
+          detailDates && detailDates.length > 0 ? detailDates[detailDates.length - 1] : '',
+        status,
+      };
+    });
+
+    const summary: IntelligenceSummary = {
+      totalReports: overview?.totalReportsAnalyzed ?? 0,
+      uniqueUpis: mappedIndicators.filter((i) => i.type === 'upi').length,
+      repeatedPhones: mappedIndicators.filter((i) => i.type === 'phone').length,
+      suspiciousUrls: mappedIndicators.filter((i) => i.type === 'url').length,
+      patternsCount: overview?.totalMatchedIndicators ?? mappedIndicators.length,
+      requiresReviewCount: overview?.totalLinkedReports ?? 0,
+    };
+
+    const patterns: FraudPattern[] = mappedIndicators.map((ind, idx) => {
+      const linked = reports.filter((r) => ind.reportRefs.includes(r.referenceId));
+      const totalFinancialLoss = linked.reduce((acc, r) => acc + Number(r.amountLost ?? 0), 0);
+      return {
+        id: `pat-${idx}`,
+        title: `Repeated ${ind.type.toUpperCase()} Indicator`,
+        type: ind.type,
+        indicatorValue: ind.value,
+        connectedReportsCount: ind.count,
+        reportRefs: ind.reportRefs,
+        categories: ind.categories,
+        totalFinancialLoss,
+        firstReportedDate: ind.firstReportedDate,
+        lastReportedDate: ind.lastReportedDate,
+        summary: `Linked across ${ind.count} distinct citizen reports.`,
+        riskScore: ind.count >= 3 ? 'High' : 'Medium',
+      };
+    });
+
+    const matchedReportIdSet = new Set<string>(
+      mappedIndicators.flatMap((ind) => ind.reportIds)
+    );
+    const matchedReports = reports.filter((r) => matchedReportIdSet.has(r.id));
+
+    const graph: NetworkGraphData = { nodes: [], edges: [] };
+
+    return {
+      summary,
+      indicators: mappedIndicators,
+      matchedIndicators: mappedIndicators,
+      patterns,
+      graph,
+      reports,
+      matchedReports,
+    };
+  }, [assignedCases, overview, matchedIndicators, indicatorDetails]);
 
   /** Called by PatternDetectionSection "View Pattern" button */
   const handleSelectCluster = (refs: string[]) => {
@@ -71,8 +285,10 @@ export default function FraudIntelligencePage() {
     setSelectedCategoryFilter(category);
     setActiveIndicatorFilter(undefined);
     if (category !== 'ALL') {
-      const matchingRefs = SYNTHETIC_REPORTS.filter((r) => r.category === category).map((r) => r.referenceId);
-      setSelectedClusterRefs(matchingRefs);
+      const matchingRefs = analysisResult.reports
+        .filter((r) => r.category === category)
+        .map((r) => r.referenceId);
+      setSelectedClusterRefs(Array.from(new Set(matchingRefs)));
       setActiveTab('explorer');
     } else {
       setSelectedClusterRefs(undefined);
@@ -80,55 +296,106 @@ export default function FraudIntelligencePage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800 font-sans flex flex-col">
-      {/* Top Intelligence Navbar */}
-      <header className="bg-slate-900 border-b border-slate-800 text-white sticky top-0 z-40 shadow-md">
-        <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-10 flex items-center justify-between h-16">
-          {/* Brand & Demo Pill */}
-          <div className="flex items-center space-x-3">
-            <Link to="/" className="flex items-center space-x-2 text-white font-bold text-lg tracking-tight">
-              <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white">
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                </svg>
+    <div className={embedded ? 'text-slate-800 font-sans flex flex-col space-y-4' : 'min-h-screen bg-slate-50 text-slate-800 font-sans flex flex-col'}>
+      {/* Top Intelligence Navbar (standalone mode only) */}
+      {!embedded ? (
+        <header className="bg-slate-900 border-b border-slate-800 text-white sticky top-0 z-40 shadow-md">
+          <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-10 flex items-center justify-between h-16">
+            {/* Brand & Live Pill */}
+            <div className="flex items-center space-x-3">
+              <Link to="/" className="flex items-center space-x-2 text-white font-bold text-lg tracking-tight">
+                <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white">
+                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+                  </svg>
+                </div>
+                <span>CyberTrace</span>
+              </Link>
+              <span className="text-slate-500 text-sm hidden sm:inline">|</span>
+              <div className="flex items-center space-x-2">
+                <span className="text-xs font-bold text-blue-400 uppercase tracking-wider">Fraud Intelligence Engine</span>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                  LIVE BACKEND INTELLIGENCE
+                </span>
               </div>
-              <span>CyberTrace</span>
-            </Link>
-            <span className="text-slate-500 text-sm hidden sm:inline">|</span>
-            <div className="flex items-center space-x-2">
-              <span className="text-xs font-bold text-blue-400 uppercase tracking-wider">Fraud Intelligence Engine</span>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                PROTOTYPE • SYNTHETIC DATA
-              </span>
+            </div>
+
+            {/* Quick Exit to Investigator Portal */}
+            <div className="flex items-center space-x-3">
+              <label className="flex items-center space-x-2 text-xs font-medium text-slate-300 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={maskSensitive}
+                  onChange={(e) => handleMaskChange(e.target.checked)}
+                  className="rounded text-blue-500 focus:ring-blue-500 w-3.5 h-3.5"
+                />
+                <span>Mask Sensitive Data</span>
+              </label>
+              <Link
+                to="/investigator"
+                className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-indigo-700 text-white hover:bg-indigo-600 transition-colors flex items-center space-x-1"
+              >
+                <span>← Return to Investigator Console</span>
+              </Link>
             </div>
           </div>
+        </header>
+      ) : (
+        <div className="bg-white rounded-xl border border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center space-x-2">
+            <span className="text-sm font-bold text-slate-900">Fraud Intelligence Engine</span>
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+              LIVE BACKEND INTELLIGENCE
+            </span>
+          </div>
+          <label className="flex items-center space-x-2 text-xs font-medium text-slate-600 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={maskSensitive}
+              onChange={(e) => handleMaskChange(e.target.checked)}
+              className="rounded text-blue-600 focus:ring-blue-500 w-3.5 h-3.5"
+            />
+            <span>Mask Sensitive Data</span>
+          </label>
+        </div>
+      )}
 
-          {/* Quick Exit to Investigator Portal */}
-          <div className="flex items-center space-x-3">
-            {/* ── Shared Mask Sensitive Data toggle ── */}
-            <label className="flex items-center space-x-2 text-xs font-medium text-slate-300 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={maskSensitive}
-                onChange={(e) => handleMaskChange(e.target.checked)}
-                className="rounded text-blue-500 focus:ring-blue-500 w-3.5 h-3.5"
-              />
-              <span>Mask Sensitive Data</span>
-            </label>
-            <Link
-              to="/investigator"
-              className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-indigo-700 text-white hover:bg-indigo-600 transition-colors flex items-center space-x-1"
-            >
-              <span>← Return to Investigator Console</span>
-            </Link>
+      {/* Intelligence Advisory */}
+      <div className="bg-blue-900/90 text-blue-100 text-xs px-4 py-2 border-b border-blue-800 text-center rounded-lg">
+        <strong>Investigative Intelligence Notice:</strong> Cross-incident indicator matching across {overview?.totalReportsAnalyzed ?? 0} analyzed reports ({categories.length} categories). Matching indicators provide investigative leads and do not constitute legal proof of culpability.
+      </div>
+      {!isLoading && !error && assignedCases.length === 0 && (
+        <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs text-slate-700">
+          <strong>No Assigned Cases Yet:</strong> You currently have no cases assigned. Once cases are assigned to you, their analytics, categories, and any cross-report indicator matches will appear here.
+        </div>
+      )}
+      {!isLoading && !error && assignedCases.length > 0 && matchedIndicators.length === 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-xs text-amber-900">
+          <strong>No Cross-Report Matches Yet:</strong> All {assignedCases.length} assigned case(s) are included in the summary and graph as isolated cases. Cross-incident matching requires the exact same normalized indicator (Phone, UPI, Email, or URL) to appear in at least <strong>two distinct assigned reports</strong>.
+        </div>
+      )}
+      {isLoading && (
+        <div className="max-w-[1400px] mx-auto w-full px-4 sm:px-6 lg:px-10 pt-4">
+          <div className="bg-white rounded-xl border border-slate-200 p-4 text-xs text-slate-600 flex items-center space-x-2">
+            <div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
+            <span>Loading live fraud intelligence from backend...</span>
           </div>
         </div>
-      </header>
-
-      {/* Demo Advisory Alert */}
-      <div className="bg-blue-900/90 text-blue-100 text-xs px-4 py-2 border-b border-blue-800 text-center">
-        <strong>Investigative Prototype Notice:</strong> Algorithmic pattern matching across 18 synthetic victim reports. Matching indicators provide exploratory leads and do not constitute legal proof of culpability.
-      </div>
+      )}
+      {error && (
+        <div className="max-w-[1400px] mx-auto w-full px-4 sm:px-6 lg:px-10 pt-4">
+          <div className="bg-rose-50 rounded-xl border border-rose-200 p-4 text-xs text-rose-700 flex items-center justify-between">
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => void loadIntelligence()}
+              className="px-3 py-1 rounded bg-white border border-rose-200 font-semibold hover:bg-rose-100"
+            >
+              Retry
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Navigation Sub-Tabs */}
       <div className="bg-white border-b border-slate-200">
@@ -165,7 +432,7 @@ export default function FraudIntelligencePage() {
       <main className="flex-1 p-4 sm:p-6 lg:p-10 max-w-[1400px] w-full mx-auto space-y-8">
         {/* COMPACT CATEGORY SUMMARY WIDGET (Parts 3 & 6) */}
         <CategorySummaryWidget
-          reports={SYNTHETIC_REPORTS}
+          reports={analysisResult.reports}
           selectedCategory={selectedCategoryFilter}
           onSelectCategory={handleCategoryWidgetSelect}
         />
@@ -194,7 +461,7 @@ export default function FraudIntelligencePage() {
                 </button>
               </div>
               <InteractiveNetworkGraph
-                reports={SYNTHETIC_REPORTS}
+                reports={analysisResult.reports}
                 matchedIndicators={analysisResult.matchedIndicators}
                 onOpenReportDetails={(ref: string) => {
                   setActiveIndicatorFilter(undefined);
@@ -216,7 +483,7 @@ export default function FraudIntelligencePage() {
               </p>
             </div>
             <InteractiveNetworkGraph
-              reports={SYNTHETIC_REPORTS}
+              reports={analysisResult.reports}
               matchedIndicators={analysisResult.matchedIndicators}
               onOpenReportDetails={(ref: string) => {
                 setActiveIndicatorFilter(undefined);
@@ -242,7 +509,7 @@ export default function FraudIntelligencePage() {
         {activeTab === 'explorer' && (
           <div className="space-y-6">
             <MatchedReportsExplorer
-              reports={SYNTHETIC_REPORTS}
+              reports={analysisResult.matchedReports}
               indicators={analysisResult.matchedIndicators}
               selectedRefsFilter={selectedClusterRefs}
               onClearRefsFilter={() => setSelectedClusterRefs(undefined)}
@@ -257,7 +524,7 @@ export default function FraudIntelligencePage() {
         {activeTab === 'analytics' && (
           <div className="space-y-6">
             <AnalyticsVisualizations
-              reports={SYNTHETIC_REPORTS}
+              reports={analysisResult.reports}
               indicators={analysisResult.matchedIndicators}
             />
           </div>
