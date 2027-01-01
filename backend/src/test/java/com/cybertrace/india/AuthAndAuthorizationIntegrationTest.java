@@ -322,4 +322,60 @@ class AuthAndAuthorizationIntegrationTest {
                 .andExpect(jsonPath("$.role").value("ADMIN"))
                 .andExpect(jsonPath("$.mobile", nullValue()));
     }
+
+    @Test
+    void nonexistentAccountAndInactiveAccountCannotLogin() throws Exception {
+        // Nonexistent account -> 401
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "does.not.exist@example.com",
+                                "password", "StrongPass@123"))))
+                .andExpect(status().isUnauthorized());
+
+        // Inactive account -> rejected (401/403)
+        User inactive = new User();
+        inactive.setEmail("inactive.security@example.com");
+        inactive.setPasswordHash(passwordEncoder.encode("StrongPass@123"));
+        inactive.setRole("CITIZEN");
+        inactive.setAccountStatus("INACTIVE");
+        userRepository.save(inactive);
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "inactive.security@example.com",
+                                "password", "StrongPass@123"))))
+                .andExpect(status().is4xxClientError());
+    }
+
+    @Test
+    void queryParametersCannotOverrideJwtIdentityOrBypassRoleChecks() throws Exception {
+        String citizenToken = registerCitizenAndGetToken("spoof.citizen@example.com", "StrongPass@123");
+        String adminToken = createUserWithRoleAndLogin("spoof.admin@example.com", "StrongPass@123", "ADMIN");
+
+        // Supplying userId/email query params cannot override JWT on /api/auth/me
+        mockMvc.perform(get("/api/auth/me")
+                        .param("userId", "1")
+                        .param("email", "spoof.admin@example.com")
+                        .header("Authorization", "Bearer " + citizenToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("spoof.citizen@example.com"))
+                .andExpect(jsonPath("$.role").value("CITIZEN"));
+
+        // Citizen & Admin cannot access Investigator-only Fraud Intelligence even with query params
+        mockMvc.perform(get("/api/intelligence/overview")
+                        .param("investigatorId", "1")
+                        .header("Authorization", "Bearer " + citizenToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/intelligence/overview")
+                        .param("investigatorId", "1")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isForbidden());
+
+        // Unauthenticated request to Fraud Intelligence -> 401
+        mockMvc.perform(get("/api/intelligence/overview"))
+                .andExpect(status().isUnauthorized());
+    }
 }
