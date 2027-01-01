@@ -1,120 +1,132 @@
-CyberTraceIndia
-Online Scam Evidence Gathering System
-A frontend-first prototype for reporting online scams, organizing
-supporting evidence, and tracking case progress.
-Current development phase: Frontend only. The application
-currently uses mock authentication and mock/sample report data. It
-does not transmit reports to investigators, connect to law-enforcement
-systems, or persist reports/evidence in a backend database.
+# CyberTrace India
 
-Project Overview
-CyberTraceIndia is intended to provide citizens/victims with a clear
-interface to document online fraud incidents, attach supporting
-evidence, and follow the status of their reports. The longer-term plan
-is to add an authorized investigator workflow so genuine case updates
-can be communicated back to citizens.
+**Online Scam Evidence Gathering & Investigation System**
 
-The current milestone focuses on completing and reviewing the frontend
-before beginning backend and database integration.
-Technology Stack
-  Layer      Technology                  Current status
-  Frontend   React + TypeScript + Vite   In use
-Styling    Tailwind CSS                In use
-Backend    Java + Spring Boot          Planned; not implemented
-Database   PostgreSQL                  Planned; not connected
-Completed Frontend Tasks
-  Task                    Scope                   Status
-  01                      Public Landing Page     Completed
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-cybertrace--india.web.app-1d4ed8?style=for-the-badge)](https://cybertrace-india.web.app)
+[![GitHub Repository](https://img.shields.io/badge/GitHub-CyberTrace--India-181717?style=for-the-badge&logo=github)](https://github.com/Santhosh7700/CyberTrace-India)
 
-  02                      Citizen Sign In         Completed
+> **Live Website:** https://cybertrace-india.web.app
 
-  03                      Citizen Account         Completed
-Creation / Registration 
+> **Academic Disclaimer:** CyberTrace India is an independent academic project developed for educational and demonstration purposes. It is not an official government service and is not affiliated with or endorsed by any government agency or law enforcement authority. For urgent cyber fraud in India, call the **National Cybercrime Helpline: 1930** or visit **cybercrime.gov.in**.
 
-  04                      Mock Authentication and Completed
-Session Management      
-05                      Citizen / Victim        Completed; review and
-Dashboard               testing ongoing
-Task 05 dashboard scope
-The citizen dashboard includes the frontend experience for: - Dashboard
-overview and sample statistics. - Recent reports and report listing. -
-Scam report form with client-side validation. - Mock report creation and
-reference IDs. - Evidence file selection and temporary frontend
-handling. - Case details and a visual status timeline. - Citizen profile
-details from the mock authenticated session. - Logout using the existing
-Task 04 authentication flow.
+---
 
-Evidence-format note: PDF selection and preview should be verified
-in the running application. Do not assume PDF preview is implemented
-unless it is visible and tested.
-Important: Mock Data vs. Real Investigation
-The current timeline is a demonstration of the future workflow. For
-example, labels such as Submitted, Under Review,
-Under Investigation, and Resolved are mock statuses in the frontend.
+## Project Overview
 
-At this stage: - A report is not sent to an investigator. - No police
-officer or investigation team receives a report through this
-prototype. - Status changes are not real investigation updates. -
-Reports and evidence are not permanently stored in PostgreSQL or another
-backend database. - Evidence selection/previews are temporary
-browser-side functionality.
+CyberTrace India is a full-stack web application designed to streamline online scam reporting, digital evidence management, case allocation, investigation tracking, and cross-case fraud indicator analysis. It provides dedicated, role-protected portals for **Citizens**, **Investigators**, and **Administrators**, backed by a secure Spring Boot REST API, PostgreSQL database, and private S3-compatible object storage.
 
-In the future full-stack system, an authorized investigator workflow
-should be responsible for reviewing assigned reports and recording
-status updates. The citizen dashboard should display those genuine
-updates from the backend. Statuses must not advance automatically or
-imply real-world action without an authorized update.
-Run Locally
-Prerequisites
-- Node.js (LTS recommended)
-- npm
+---
+
+## Key Features
+
+- **Citizen Portal**
+  - Account registration and JWT-based authentication
+  - Structured scam report submission with suspect indicators (Phone, UPI, Email, URL)
+  - Secure evidence file upload, preview, and download (with type, signature, and size validation)
+  - Personal dashboard to track submitted reports and investigation status updates
+- **Investigator Portal**
+  - View only cases assigned to the authenticated investigator
+  - Inspect full incident descriptions and attached evidence files (authenticated inline preview and download)
+  - Update case statuses (forward and backward across supported stages) with a **mandatory reason**
+  - View chronological case activity logs and investigation notes
+  - Dedicated **Fraud Intelligence** section scoped strictly to the investigator's assigned cases (indicator matching across distinct reports, category summary, exact financial loss totals, and interactive network graph)
+- **Admin Portal**
+  - Manage investigator accounts (create, edit, activate/deactivate, and set availability: `AVAILABLE`, `BUSY`, `ON_LEAVE`)
+  - View incoming unassigned reports and assigned cases
+  - Allocate and reassign cases to eligible (`ACTIVE` + `AVAILABLE`) investigators
+  - Inspect case details and attached evidence
+  - Track complete assignment and reassignment history
+- **Security & Access Control**
+  - Stateless JWT authentication with BCrypt password hashing
+  - Strict role-based authorization (`CITIZEN`, `INVESTIGATOR`, `ADMIN`)
+  - Fraud Intelligence restricted exclusively to `INVESTIGATOR` accounts
+  - Private evidence storage — all uploads, previews, and downloads are served through authenticated backend endpoints (no public bucket URLs or exposed storage paths)
+
+---
+
+## User Roles
+
+| Role | Access & Responsibilities |
+|------|---------------------------|
+| **Citizen** (`/dashboard`) | Register/login, submit scam reports, upload supporting evidence, and track own report statuses and evidence. |
+| **Investigator** (`/investigator`, `/intelligence`) | Login, inspect assigned cases and evidence, update investigation statuses with mandatory reasons, maintain notes/history, and use Fraud Intelligence scoped to assigned cases. |
+| **Admin** (`/admin`) | Login, manage investigator accounts and availability, allocate/reassign cases, inspect incoming/assigned reports and evidence, and monitor assignment history. |
+
+---
+
+## Technology Stack
+
+| Layer | Technologies |
+|-------|--------------|
+| **Frontend** | React, TypeScript, Vite, Tailwind CSS |
+| **Backend** | Java 21, Spring Boot 3.4, Maven |
+| **Database** | PostgreSQL, Spring Data JPA, Flyway |
+| **Security** | Spring Security, JWT (JJWT), BCrypt |
+| **Evidence Storage** | Local filesystem (dev/tests) / S3-compatible private storage (production) |
+
+---
+
+## Deployment Architecture
+
+| Component | Service |
+|-----------|---------|
+| **Frontend** | Firebase Hosting (`https://cybertrace-india.web.app`) |
+| **Backend** | Render (Docker — Java 21 Spring Boot) |
+| **Database** | Neon PostgreSQL (with Flyway migrations) |
+| **Evidence Storage** | Supabase Storage (private S3-compatible bucket) |
+
+---
+
+## Local Setup Instructions
+
+### Prerequisites
+- Node.js (LTS) & npm
+- Java 21 & Maven
+- PostgreSQL
 - Git
-Install dependencies
+
+### 1. Clone the repository
+```bash
+git clone https://github.com/Santhosh7700/CyberTrace-India.git
+cd CyberTrace-India
+```
+
+### 2. Run the backend (Spring Boot)
+Configure the required environment variables (for example in `backend/.env`, which is ignored by Git):
+- `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`
+- `JWT_SECRET`, `JWT_EXPIRATION_MS`
+- `CORS_ALLOWED_ORIGINS` (defaults to `http://localhost:5173`)
+- `STORAGE_PROVIDER` (defaults to `local`; set to `s3` for Supabase/S3-compatible storage)
+- `EVIDENCE_STORAGE_DIR` (defaults to `uploads/evidence` for local storage)
+
+*(For S3-compatible storage when `STORAGE_PROVIDER=s3`: `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`.)*
+
+Start the backend:
+```bash
+mvn -f backend/pom.xml spring-boot:run
+```
+
+Run backend tests (uses isolated test database `cybertrace_india_test`):
+```bash
+mvn -f backend/pom.xml test
+```
+
+### 3. Run the frontend (React + Vite)
+```bash
 npm install
-Start the development server
 npm run dev
-Open the local URL printed by Vite in the terminal (commonly
-http://localhost:5173).
-Production build check
+```
+
+Open the local URL printed by Vite (commonly `http://localhost:5173`). By default, the frontend connects to `http://localhost:8080` unless `VITE_API_BASE_URL` is configured.
+
+Build for production:
+```bash
 npm run build
-Development Rules
-Please preserve these project decisions when continuing development:
-1. Complete the frontend modules first using mock/sample data.
-2. Do not add Spring Boot APIs or PostgreSQL integration until the
-   frontend phase is reviewed and approved.
-3. Reuse the existing routing, components, styling, and Task 04 mock
-   authentication/session logic.
-4. Do not redesign completed tasks unless a specific bug or approved
-   requirement needs it.
-5. Keep the UI responsive and maintain consistent CyberTraceIndia
-   branding.
-6. Clearly label simulated statuses and demo data so they cannot be
-   mistaken for real investigation activity.
-7. Do not claim that reports or evidence have been submitted to
-   authorities during the frontend-only phase.
-Planned Next Phase
-After the frontend is complete and reviewed:
-1. Finalize remaining frontend modules and workflows.
-2. Test navigation, form validation, mock authentication, report
-   handling, evidence selection, and responsive layouts.
-3. Design the backend API and data model.
-4. Implement Java Spring Boot services and PostgreSQL persistence.
-5. Implement role-based access for citizens and authorized
-   investigators.
-6. Connect genuine investigator case updates to the citizen tracking
-   timeline.
-7. Add secure evidence upload, access control, audit logging, and
-   appropriate validation.
-These are planned capabilities, not features of the current frontend
-prototype.
-Repository / Project Notes
-- Keep the project source in Git and commit completed milestones.
-- Before making changes, inspect the existing project structure and
-  current implementation.
-- Update this README when a task is completed or when the architecture
-  changes.
-- Never commit secrets, API keys, passwords, or real victim evidence.
-Project: CyberTraceIndia
-Purpose: Online Scam Evidence Gathering System
-Current milestone: Frontend prototype -- Tasks 01 to 05 completed,
-subject to review and testing.
+```
+
+---
+
+## Repository Notes
+
+- Never commit `.env` files, passwords, API keys, JWT secrets, database credentials, or real evidence files.
+- Automated backend tests run against the isolated `cybertrace_india_test` database and do not modify development or production databases.
