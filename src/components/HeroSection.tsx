@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom';
+
 export default function HeroSection() {
   return (
     <section
@@ -20,14 +22,13 @@ export default function HeroSection() {
               submit digital evidence and track their reported cases.
             </p>
             <div className="flex flex-col sm:flex-row gap-3 justify-center lg:justify-start">
-              <a
-                href="#how-it-works"
+              <Link
+                to="/login"
                 className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-blue-700 text-white text-sm font-semibold rounded-md hover:bg-blue-800 transition-colors duration-200 shadow-sm"
               >
                 <ReportIcon />
                 Report a Scam
-                <span className="text-blue-300 text-xs font-normal">(Coming Soon)</span>
-              </a>
+              </Link>
               <a
                 href="#how-it-works"
                 className="inline-flex items-center justify-center gap-2 px-6 py-3 border border-blue-300 text-blue-700 text-sm font-semibold rounded-md hover:bg-blue-50 transition-colors duration-200"

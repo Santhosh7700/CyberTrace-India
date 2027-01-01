@@ -28,7 +28,7 @@ export default function Footer() {
             and support efforts against cybercrime in India.
           </p>
           <p className="text-xs text-slate-500 italic border border-slate-700 rounded-md px-3 py-2 bg-slate-800">
-            ⚠ This is an independent project prototype. It is not affiliated with or endorsed by any government body.
+            ⚠ CyberTrace India is an independent academic project developed for educational and demonstration purposes. It is not an official government service and is not affiliated with or endorsed by any government agency.
           </p>
         </div>
 
@@ -91,7 +91,6 @@ export default function Footer() {
       <div className="border-t border-slate-800">
         <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-10 xl:px-14 py-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
           <span>© {year} CyberTrace-India. All rights reserved. Independent prototype — not an official government website.</span>
-          <span>Built with React + TypeScript + Vite + Tailwind CSS</span>
         </div>
       </div>
     </footer>

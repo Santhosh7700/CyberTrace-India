@@ -87,7 +87,7 @@ export default function HowItWorksSection() {
           <div className="inline-flex items-center gap-3 bg-blue-50 border border-blue-200 rounded-xl px-6 py-4">
             <InfoIcon />
             <p className="text-sm text-blue-700">
-              <span className="font-semibold">Report submission workflow</span> will be available in the next development phase.
+              <span className="font-semibold">Complete citizen workflow available:</span> Register or sign in to submit scam reports, attach supporting evidence files, and track investigation status updates from your dashboard.
             </p>
           </div>
         </div>
